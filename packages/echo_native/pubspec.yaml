@@ -1,0 +1,22 @@
+name: echo_native
+description: >-
+  Native shims for Echo. Auto-registration attaches this to every Flutter
+  engine in the process — including the service-hosted overlay engine, which
+  has no PlatformPlugin and therefore no working Clipboard API of its own.
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.8.1
+  flutter: ">=3.3.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.demilade.echo_native
+        pluginClass: EchoNativePlugin

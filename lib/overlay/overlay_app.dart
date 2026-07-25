@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:echo_native/echo_native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
@@ -60,36 +61,31 @@ class _OverlaySpikeState extends State<OverlaySpike> {
   }
 
   /// updateFlag returns before the window manager has actually granted focus,
-  /// so poll against a deadline instead of trusting one delay. Each attempt
-  /// carries its own timeout: in an engine with no platform-channel handler
-  /// for the clipboard (a real risk in a service-hosted engine), getData
-  /// never completes at all — that timeout firing on every attempt is the
-  /// "needs the native shim (M2)" signal, distinct from a null read.
+  /// so poll against a deadline instead of trusting one delay. Reads go
+  /// through the echo_native shim: Flutter's own Clipboard channel has no
+  /// native listener in this service-hosted engine (M1 finding). A null from
+  /// the shim means "empty, or Android denied the read because our window
+  /// isn't focused yet" — both retry until the deadline.
   Future<String> _readClipboardWhenFocused({
     Duration deadline = const Duration(milliseconds: 800),
   }) async {
     final end = DateTime.now().add(deadline);
-    var sawHang = false;
     while (DateTime.now().isBefore(end)) {
       try {
-        final data = await Clipboard.getData(Clipboard.kTextPlain)
+        final text = await EchoNative.readClipboard()
             .timeout(const Duration(milliseconds: 150));
-        final text = data?.text;
         if (text != null && text.isNotEmpty) return text;
       } on TimeoutException {
-        sawHang = true;
+        // Shouldn't happen with the shim; keep the guard anyway.
       } on MissingPluginException {
-        return 'NO HANDLER: MissingPluginException from Clipboard.getData';
+        return 'NO HANDLER: echo_native not registered in this engine';
       } on PlatformException catch (e) {
         return 'PLATFORM ERROR: ${e.code} ${e.message}';
       }
       await Future.delayed(const Duration(milliseconds: 50));
     }
-    return sawHang
-        ? 'HANG: getData never completed — no platform handler in overlay '
-            'engine'
-        : 'NULL: clipboard empty or unreadable after '
-            '${deadline.inMilliseconds}ms';
+    return 'NULL: clipboard empty or unreadable after '
+        '${deadline.inMilliseconds}ms';
   }
 
   @override
