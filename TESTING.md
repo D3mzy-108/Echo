@@ -77,6 +77,13 @@ both are tester-facing.
       is the one deliberate trade of the fullscreen-window approach.
 - [ ] After playback starts, the dashboard bar appears near where the
       bubble was, fully on-screen, and WhatsApp scrolls underneath again.
+- [ ] **Dismiss then immediately re-tap**, several times fast, from a few
+      different bubble positions. The panel must land centred every time.
+      (This was a race: transitions now run through a queue. 18 cycles at
+      50–250ms gaps pass on the emulator — confirm on hardware, which is
+      slower and may widen the window.)
+- [ ] Double-tap the bubble, and tap it while the panel is already fading
+      out — neither should leave a stranded or mis-sized window.
 
 - [ ] Bubble drag + edge snap feels right; window never blocks WhatsApp
       taps around it.
