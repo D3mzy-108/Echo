@@ -1,0 +1,16 @@
+icons_launcher:
+  image_path: "assets/ic_logo_radius.png"
+  platforms:
+    android:
+      enable: true
+      # Legacy launchers draw this bitmap as-is (rounding baked in).
+      image_path: "assets/ic_logo_radius.png"
+      # Android 8+ composes these; foreground/monochrome glyphs sit inside
+      # the 66/108 safe zone. Monochrome feeds Android 13+ themed icons.
+      adaptive_background_image: "assets/ic_logo_adaptive_bg.png"
+      adaptive_foreground_image: "assets/ic_logo_adaptive_fg.png"
+      adaptive_monochrome_image: "assets/ic_logo_mono.png"
+    ios:
+      enable: true
+      # iOS masks its own corners and forbids alpha — full-bleed square.
+      image_path: "assets/ic_logo_square.png"

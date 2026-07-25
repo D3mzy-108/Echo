@@ -1,0 +1,4 @@
+package_rename_config:
+  android:
+    app_name: "Echo"
+    package_name: "com.echo.app"

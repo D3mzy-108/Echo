@@ -1,4 +1,4 @@
-package com.demilade.echo
+package com.echo.app
 
 import io.flutter.embedding.android.FlutterActivity
 

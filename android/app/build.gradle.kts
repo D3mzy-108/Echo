@@ -16,7 +16,7 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    namespace = "com.demilade.echo"
+    namespace = "com.echo.app"
     compileSdk = 36 // flutter_tts requires 36
     ndkVersion = "27.0.12077973" // highest version required across plugins
 
@@ -30,7 +30,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.demilade.echo"
+        applicationId = "com.echo.app"
         minSdk = 26 // TTS pause and overlay behaviour need it
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
