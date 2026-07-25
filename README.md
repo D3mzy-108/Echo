@@ -85,20 +85,47 @@ adb shell pm grant com.demilade.echo android.permission.POST_NOTIFICATIONS
 
 ## Build
 
-```sh
-# Fat APK (all ABIs, ~48 MB) — sideloading and Firebase App Distribution
-flutter build apk --release
+There are two flavours. **`standard`** is the one to ship; **`hd`** adds
+on-device neural voices at a large size cost (see below).
 
-# Per-ABI APKs — ship app-arm64-v8a-release.apk, roughly half the size
-flutter build apk --release --split-per-abi
+```sh
+# Standard — what testers get. ~48 MB fat, ~19 MB per-ABI.
+flutter build apk --release --flavor standard
+flutter build apk --release --flavor standard --split-per-abi
+
+# HD — adds on-device neural TTS. ~150 MB fat, ~45 MB per-ABI.
+flutter build apk --release --flavor hd --dart-define=ECHO_HD=true
 
 # App bundle — only needed for Play Store uploads
-flutter build appbundle --release
+flutter build appbundle --release --flavor standard
 ```
 
 Outputs land in `build/app/outputs/flutter-apk/` (APKs) and
-`build/app/outputs/bundle/release/` (AAB). Install with
-`adb install -r build/app/outputs/flutter-apk/app-release.apk`.
+`build/app/outputs/bundle/` (AAB). Install with
+`adb install -r build/app/outputs/flutter-apk/app-standard-release.apk`.
+
+### Why two flavours
+
+The neural TTS runtime is 25.3 MB of native library per ABI — 20.7 MB of
+ONNX Runtime plus 4.6 MB of sherpa-onnx — and Android loads native
+libraries eagerly, so it cannot be made conditional at runtime. Bundling it
+for everyone would more than double the download for testers who never
+enable a neural voice, which matters on metered mobile data.
+
+So `standard` strips those libraries at packaging time (see the
+`androidComponents` block in [android/app/build.gradle.kts](android/app/build.gradle.kts))
+and the Dart side is fenced off behind
+[`kNeuralVoicesAvailable`](lib/core/build_flags.dart), a `bool.fromEnvironment`
+const that folds the neural code paths out of the standard build entirely.
+**Nothing may call into `sherpa_onnx` unless that flag is true** — the
+library is not in the APK and the process would crash on load.
+
+Verified sizes (fat APK, all four ABIs):
+
+| Flavour | Size | arm64 native libs |
+|---|---|---|
+| `standard` | 48.6 MB | `libapp.so`, `libflutter.so` only |
+| `hd` | 150.6 MB | the above plus `libonnxruntime.so` (20.7 MB), `libsherpa-onnx-*.so` (4.6 MB) |
 
 ### Build settings that look odd on purpose
 

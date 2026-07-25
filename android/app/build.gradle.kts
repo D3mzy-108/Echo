@@ -37,6 +37,21 @@ android {
         versionName = flutter.versionName
     }
 
+    // Two builds from one codebase. The neural TTS runtime (onnxruntime +
+    // sherpa-onnx) is 25MB of native library that cannot be loaded lazily,
+    // so the standard build strips it out entirely rather than making every
+    // tester carry it. See androidComponents below.
+    flavorDimensions += "tier"
+    productFlavors {
+        create("standard") {
+            dimension = "tier"
+        }
+        create("hd") {
+            dimension = "tier"
+            versionNameSuffix = "-hd"
+        }
+    }
+
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
             create("release") {
@@ -64,6 +79,18 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
         }
+    }
+}
+
+// Drop the neural runtime from the standard flavour. Gradle packages every
+// .so a dependency ships, so excluding them here is what keeps the slim APK
+// slim; the Dart side must never call into sherpa_onnx unless built with
+// --dart-define=ECHO_HD=true (see lib/core/build_flags.dart).
+androidComponents {
+    onVariants(selector().withFlavor("tier" to "standard")) { variant ->
+        variant.packaging.jniLibs.excludes.add("**/libonnxruntime.so")
+        variant.packaging.jniLibs.excludes.add("**/libsherpa-onnx-c-api.so")
+        variant.packaging.jniLibs.excludes.add("**/libsherpa-onnx-cxx-api.so")
     }
 }
 
