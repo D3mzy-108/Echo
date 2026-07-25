@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(flutter --version)",
+      "PowerShell(flutter devices)",
+      "PowerShell(flutter doctor)",
+      "Bash(yes)",
+      "Bash(flutter doctor *)",
+      "PowerShell(flutter create --org com.demilade --platforms android .)",
+      "PowerShell(flutter pub add flutter_overlay_window flutter_tts flutter_riverpod permission_handler audio_session shared_preferences)",
+      "PowerShell(try { \\(Get-Command keytool -ErrorAction Stop\\).Source } catch { if \\(Test-Path \"$env:ProgramFiles\\\\Android\\\\Android Studio\\\\jbr\\\\bin\\\\keytool.exe\"\\) { \"$env:ProgramFiles\\\\Android\\\\Android Studio\\\\jbr\\\\bin\\\\keytool.exe\" } else { \"NOT FOUND\" } })",
+      "PowerShell($pw = -join \\(\\(48..57\\)+\\(65..90\\)+\\(97..122\\) | Get-Random -Count 28 | ForEach-Object {[char]$_}\\); & \"C:\\\\Program Files\\\\Java\\\\jdk-17\\\\bin\\\\keytool.exe\" -genkeypair -v -keystore android\\\\app\\\\echo-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias echo -storepass $pw -keypass $pw -dname \"CN=Echo, OU=Mobile, O=Demilade, C=NG\"; if \\($?\\) { \"storePassword=$pw`nkeyPassword=$pw`nkeyAlias=echo`nstoreFile=echo-release.jks\" | Out-File -FilePath android\\\\key.properties -Encoding ascii; \"key.properties written\" })",
+      "Bash(git init *)",
+      "Bash(git add *)",
+      "Bash(git commit -m 'M0: scaffold, pinned dependencies, manifest permissions, release signing *)"
+    ]
+  }
+}
