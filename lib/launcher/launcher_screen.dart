@@ -1,11 +1,14 @@
+import 'package:echo_native/echo_native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../overlay/overlay_controller.dart' show OverlayWindows;
+
 /// The main app has exactly one job: get permission, start the overlay, then
-/// get out of the way. One screen, three states: not granted /
-/// granted-not-running / running.
+/// get out of the way. This screen doubles as the tester onboarding (M8):
+/// what to grant, why, and where the OEM hid the toggles.
 class LauncherScreen extends StatefulWidget {
   const LauncherScreen({super.key});
 
@@ -18,16 +21,19 @@ enum _Gate { checking, needsPermission, idle, running }
 class _LauncherScreenState extends State<LauncherScreen>
     with WidgetsBindingObserver {
   _Gate _gate = _Gate.checking;
+  String _manufacturer = '';
 
   static const _sampleText =
-      'Echo spike test: the quick brown fox jumps over the lazy dog. '
-      '🦊 And a link https://example.com/very/long/path to chew on later.';
+      'Echo sample: the quick brown fox jumps over the lazy dog. '
+      '🦊 And a link https://example.com/very/long/path to chew on. '
+      'A second sentence so the progress counter has something to count!';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _refresh();
+    _loadDeviceInfo();
   }
 
   @override
@@ -56,6 +62,17 @@ class _LauncherScreenState extends State<LauncherScreen>
     if (mounted) setState(() => _gate = next);
   }
 
+  Future<void> _loadDeviceInfo() async {
+    try {
+      final info = await EchoNative.deviceInfo();
+      if (mounted) {
+        setState(() => _manufacturer =
+            '${info['manufacturer'] ?? ''} ${info['brand'] ?? ''}'
+                .toLowerCase());
+      }
+    } catch (_) {}
+  }
+
   Future<void> _requestPermission() async {
     await FlutterOverlayWindow.requestPermission();
     await _refresh();
@@ -67,15 +84,19 @@ class _LauncherScreenState extends State<LauncherScreen>
     // may be blocked from starting.
     await Permission.notification.request();
     await FlutterOverlayWindow.showOverlay(
-      height: 120,
-      width: 120, // dp — the plugin converts to px natively
+      height: OverlayWindows.ghost.h,
+      width: OverlayWindows.ghost.w, // dp — the plugin converts to px
       alignment: OverlayAlignment.centerRight,
       flag: OverlayFlag.defaultFlag, // taps outside pass through to WhatsApp
       enableDrag: true,
-      positionGravity: PositionGravity.auto,
+      positionGravity: PositionGravity.auto, // free edge-snap (F7.1)
       overlayTitle: 'Echo',
       overlayContent: 'Tap the bubble to read text aloud',
     );
+    await _refresh();
+    // showOverlay returns before the service finishes starting, so the
+    // first isActive() can race false; settle the UI a beat later.
+    await Future.delayed(const Duration(milliseconds: 800));
     await _refresh();
   }
 
@@ -93,46 +114,135 @@ class _LauncherScreenState extends State<LauncherScreen>
     }
   }
 
+  bool _isAny(List<String> keys) => keys.any(_manufacturer.contains);
+
+  /// Heavily customised skins gate overlays behind a second permission the
+  /// standard grant does not cover, and kill background services besides.
+  String get _oemAdvice {
+    if (_isAny(['xiaomi', 'redmi', 'poco'])) {
+      return 'Xiaomi phones need one extra switch: Settings → Apps → Manage '
+          'apps → Echo → Other permissions → allow "Display pop-up windows '
+          'while running in the background". Then set Battery saver for '
+          'Echo to "No restrictions".';
+    }
+    if (_isAny(['tecno', 'infinix', 'itel'])) {
+      return 'On Tecno / Infinix / itel, open Settings → Apps → Echo and '
+          'allow "Display over other apps" AND any "pop-up window" toggle '
+          'in the permissions list. Then in Battery settings, remove Echo '
+          'from any cleaner/optimiser so the bubble is not killed.';
+    }
+    if (_isAny(['oppo', 'realme'])) {
+      return 'On Oppo / Realme, allow "Display over other apps" in app '
+          'settings, and in Battery → Echo choose "Don\'t optimise" / allow '
+          'background activity.';
+    }
+    if (_isAny(['vivo', 'iqoo'])) {
+      return 'On Vivo, enable "Display pop-up window" and "Background '
+          'pop-up window" under Echo\'s permissions, and allow high '
+          'background power consumption.';
+    }
+    return 'If the bubble disappears after a while, exempt Echo from '
+        'battery optimisation so Android does not kill it in the '
+        'background.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
       body: SafeArea(
-        child: Padding(
+        child: ListView(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 48),
-              Text('Echo', style: theme.textTheme.displaySmall),
-              const SizedBox(height: 8),
-              Text(
-                'Reads WhatsApp messages aloud, without leaving the chat.',
-                style: theme.textTheme.bodyLarge
-                    ?.copyWith(color: const Color(0xFF64748B)),
+          children: [
+            const SizedBox(height: 24),
+            Text('Echo', style: theme.textTheme.displaySmall),
+            const SizedBox(height: 8),
+            Text(
+              'Reads WhatsApp messages aloud, without leaving the chat.',
+              style: theme.textTheme.bodyLarge
+                  ?.copyWith(color: const Color(0xFF64748B)),
+            ),
+            const SizedBox(height: 32),
+            _StepTile(
+              index: 1,
+              done: _gate == _Gate.idle || _gate == _Gate.running,
+              title: 'Allow "Display over other apps"',
+              body: 'Echo draws a small bubble on top of WhatsApp. Android '
+                  'opens a Settings page — find Echo and switch it on.',
+            ),
+            _StepTile(
+              index: 2,
+              done: _gate == _Gate.running,
+              title: 'Start Echo',
+              body: 'A bubble appears at the right edge of the screen. '
+                  'You can drag it anywhere; it snaps to the edges.',
+            ),
+            const _StepTile(
+              index: 3,
+              done: false,
+              title: 'Open WhatsApp and copy a message',
+              body: 'Long-press a message → Copy → tap the bubble. Edit if '
+                  'you like, press "Read aloud", and keep scrolling while '
+                  'it plays.',
+            ),
+            const SizedBox(height: 24),
+            ..._actions(theme),
+            const SizedBox(height: 16),
+            Center(
+              child: TextButton(
+                onPressed: _copySample,
+                child: const Text('Copy sample text (dev)'),
               ),
-              const Spacer(),
-              ..._stateSection(theme),
-              const Spacer(),
-            ],
-          ),
+            ),
+            const SizedBox(height: 24),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              shape: const Border(),
+              title: Text(
+                'The bubble isn\'t showing?',
+                style: theme.textTheme.titleSmall,
+              ),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    _oemAdvice,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: const Color(0xFF64748B)),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: openAppSettings,
+                        child: const Text('App settings'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: EchoNative.openBatterySettings,
+                        child: const Text('Battery settings'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 
-  List<Widget> _stateSection(ThemeData theme) {
+  List<Widget> _actions(ThemeData theme) {
     switch (_gate) {
       case _Gate.checking:
         return const [Center(child: CircularProgressIndicator())];
       case _Gate.needsPermission:
         return [
-          Text(
-            'Echo needs permission to draw over other apps. Android will '
-            'open a Settings page — find Echo and allow it.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 16),
           FilledButton(
             onPressed: _requestPermission,
             child: const Text('Grant overlay permission'),
@@ -144,30 +254,81 @@ class _LauncherScreenState extends State<LauncherScreen>
             onPressed: _start,
             child: const Text('Start Echo'),
           ),
-          const SizedBox(height: 12),
-          TextButton(
-            onPressed: _copySample,
-            child: const Text('Copy sample text (dev)'),
-          ),
         ];
       case _Gate.running:
         return [
           Text(
-            'Echo is running. Open WhatsApp, copy a message, then tap the '
-            'bubble.',
-            style: theme.textTheme.bodyMedium,
+            'Echo is running — the bubble is on your screen.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(color: const Color(0xFF64748B)),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           OutlinedButton(
             onPressed: _stop,
             child: const Text('Stop Echo'),
           ),
-          const SizedBox(height: 12),
-          TextButton(
-            onPressed: _copySample,
-            child: const Text('Copy sample text (dev)'),
-          ),
         ];
     }
+  }
+}
+
+class _StepTile extends StatelessWidget {
+  const _StepTile({
+    required this.index,
+    required this.done,
+    required this.title,
+    required this.body,
+  });
+
+  final int index;
+  final bool done;
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: done ? const Color(0xFF818CF8) : const Color(0xFFF1F5F9),
+              shape: BoxShape.circle,
+            ),
+            child: done
+                ? const Icon(Icons.check, size: 16, color: Colors.white)
+                : Text(
+                    '$index',
+                    style: const TextStyle(
+                      color: Color(0xFF64748B),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: theme.textTheme.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  body,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: const Color(0xFF64748B), height: 1.4),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

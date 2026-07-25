@@ -1,13 +1,36 @@
-import 'dart:async';
-
-import 'package:echo_native/echo_native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_overlay_window/flutter_overlay_window.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// M1 spike overlay: a grey square that (a) proves the overlay engine runs in
-/// a release build, (b) exercises the focus-steal + clipboard-grab dance, and
-/// (c) reports what happened both on the square itself and to logcat.
+import '../core/text_pipeline.dart';
+import 'overlay_controller.dart';
+import 'tts_controller.dart';
+
+/// Design tokens (M5). The overlay sits on top of someone else's UI, so it
+/// has to read as a quiet system surface, not a competing app.
+class EchoTokens {
+  EchoTokens._();
+
+  static const surface = Color(0xFFFFFFFF);
+  static const canvas = Color(0xFFF8FAFC); // slate-50
+  static const text = Color(0xFF1E293B); // slate-800, never pure black
+  static const secondary = Color(0xFF64748B); // slate-500
+  static const accent = Color(0xFF818CF8); // muted indigo
+  static const panelRadius = 28.0;
+  static const nestedRadius = 16.0;
+  static const pad = 24.0;
+  static const gap = 16.0;
+
+  /// Slate-tinted, not black, so it sits on any wallpaper.
+  static const shadow = [
+    BoxShadow(
+      blurRadius: 30,
+      spreadRadius: -8,
+      color: Color(0x1A64748B),
+      offset: Offset(0, 8),
+    ),
+  ];
+}
+
 class EchoOverlayApp extends StatelessWidget {
   const EchoOverlayApp({super.key});
 
@@ -15,106 +38,349 @@ class EchoOverlayApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return const MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: OverlaySpike(),
+      home: OverlayRoot(),
     );
   }
 }
 
-class OverlaySpike extends StatefulWidget {
-  const OverlaySpike({super.key});
+class OverlayRoot extends ConsumerWidget {
+  const OverlayRoot({super.key});
 
   @override
-  State<OverlaySpike> createState() => _OverlaySpikeState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ui = ref.watch(overlayControllerProvider);
+    final child = switch (ui.panel) {
+      PanelState.ghost => const GhostBubble(key: ValueKey('ghost')),
+      PanelState.intercept => InterceptPanel(
+          key: ValueKey('intercept-${ui.grabSession}'),
+        ),
+      PanelState.dashboard => const DashboardBar(key: ValueKey('dashboard')),
+    };
+    return Material(
+      type: MaterialType.transparency,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        reverseDuration: const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween(begin: 0.92, end: 1.0).animate(animation),
+            child: child,
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
 }
 
-class _OverlaySpikeState extends State<OverlaySpike> {
-  String _status = 'Echo\ntap to grab';
-  int _attempt = 0;
-  bool _busy = false;
+/// State 1 — the ghost. 64dp circle, fades to 40% after 5s idle. Touches
+/// outside the (small) window pass through to WhatsApp.
+class GhostBubble extends ConsumerStatefulWidget {
+  const GhostBubble({super.key});
 
-  static void _log(String message) {
-    // print, not debugPrint: the M1 release-build check reads logcat, and
-    // print is guaranteed to reach it in AOT builds.
-    // ignore: avoid_print
-    print('ECHO $message');
+  @override
+  ConsumerState<GhostBubble> createState() => _GhostBubbleState();
+}
+
+class _GhostBubbleState extends ConsumerState<GhostBubble> {
+  bool _dimmed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _armFade();
   }
 
-  Future<void> _grab() async {
-    if (_busy) return;
-    _busy = true;
-    _attempt++;
-    setState(() => _status = 'grab #$_attempt…');
-    var outcome = 'error';
-    try {
-      await FlutterOverlayWindow.updateFlag(OverlayFlag.focusPointer);
-      outcome = await _readClipboardWhenFocused();
-    } catch (e) {
-      outcome = 'error: $e';
-    } finally {
-      try {
-        await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
-      } catch (_) {}
-      _busy = false;
-    }
-    _log('grab #$_attempt → $outcome');
-    if (mounted) setState(() => _status = outcome);
-  }
-
-  /// updateFlag returns before the window manager has actually granted focus,
-  /// so poll against a deadline instead of trusting one delay. Reads go
-  /// through the echo_native shim: Flutter's own Clipboard channel has no
-  /// native listener in this service-hosted engine (M1 finding). A null from
-  /// the shim means "empty, or Android denied the read because our window
-  /// isn't focused yet" — both retry until the deadline.
-  Future<String> _readClipboardWhenFocused({
-    Duration deadline = const Duration(milliseconds: 800),
-  }) async {
-    final end = DateTime.now().add(deadline);
-    while (DateTime.now().isBefore(end)) {
-      try {
-        final text = await EchoNative.readClipboard()
-            .timeout(const Duration(milliseconds: 150));
-        if (text != null && text.isNotEmpty) return text;
-      } on TimeoutException {
-        // Shouldn't happen with the shim; keep the guard anyway.
-      } on MissingPluginException {
-        return 'NO HANDLER: echo_native not registered in this engine';
-      } on PlatformException catch (e) {
-        return 'PLATFORM ERROR: ${e.code} ${e.message}';
-      }
-      await Future.delayed(const Duration(milliseconds: 50));
-    }
-    return 'NULL: clipboard empty or unreadable after '
-        '${deadline.inMilliseconds}ms';
+  void _armFade() {
+    Future.delayed(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _dimmed = true);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      type: MaterialType.transparency,
+    return Center(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _grab,
-        child: Container(
-          margin: const EdgeInsets.all(6),
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: const Color(0xE64B5563), // grey, slightly translucent
-            borderRadius: BorderRadius.circular(20),
+        onTapDown: (_) => setState(() => _dimmed = false),
+        onTap: () => ref.read(overlayControllerProvider.notifier).tapGhost(),
+        child: AnimatedOpacity(
+          opacity: _dimmed ? 0.4 : 1.0,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          child: Container(
+            width: 64,
+            height: 64,
+            decoration: const BoxDecoration(
+              color: EchoTokens.surface,
+              shape: BoxShape.circle,
+              boxShadow: EchoTokens.shadow,
+            ),
+            child: const Icon(
+              Icons.graphic_eq,
+              color: EchoTokens.accent,
+              size: 28,
+            ),
           ),
-          child: Center(
-            child: Text(
-              _status,
-              textAlign: TextAlign.center,
-              maxLines: 7,
-              overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+  }
+}
+
+/// State 2 — the intercept. Editable field pre-filled with the grab, char
+/// count + duration estimate, Clear, and the primary "Read aloud" pill.
+class InterceptPanel extends ConsumerStatefulWidget {
+  const InterceptPanel({super.key});
+
+  @override
+  ConsumerState<InterceptPanel> createState() => _InterceptPanelState();
+}
+
+class _InterceptPanelState extends ConsumerState<InterceptPanel> {
+  late final TextEditingController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(
+      text: ref.read(overlayControllerProvider).grabbedText,
+    );
+    _text.addListener(() {
+      setState(() {}); // live char count / estimate
+      ref.read(overlayControllerProvider.notifier).touch();
+    });
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  String _fmt(Duration d) {
+    if (d.inSeconds < 45) return 'under a minute';
+    final mins = (d.inSeconds / 60).round();
+    return 'about $mins min';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ui = ref.watch(overlayControllerProvider);
+    final notifier = ref.read(overlayControllerProvider.notifier);
+    final chars = _text.text.length;
+    final estimate = estimateSpokenDuration(_text.text);
+    // Long-text guard (M8): above ~8k chars the estimate becomes the
+    // headline — nobody wants to discover they committed to 11 minutes.
+    final longText = chars > 8000;
+
+    return Container(
+      margin: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(EchoTokens.pad),
+      decoration: BoxDecoration(
+        color: EchoTokens.surface,
+        borderRadius: BorderRadius.circular(EchoTokens.panelRadius),
+        boxShadow: EchoTokens.shadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _text,
+              maxLines: null,
+              expands: true,
+              textAlignVertical: TextAlignVertical.top,
               style: const TextStyle(
-                color: Colors.white,
-                fontSize: 10,
-                decoration: TextDecoration.none,
+                color: EchoTokens.text,
+                fontSize: 14,
+                height: 1.45,
+              ),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: EchoTokens.canvas,
+                hintText: ui.grabFailed
+                    ? 'Nothing copied yet. Copy a message, then tap Echo — '
+                        'or paste here.'
+                    : null,
+                hintStyle:
+                    const TextStyle(color: EchoTokens.secondary, fontSize: 13),
+                contentPadding: const EdgeInsets.all(14),
+                border: OutlineInputBorder(
+                  borderRadius:
+                      BorderRadius.circular(EchoTokens.nestedRadius),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
           ),
+          const SizedBox(height: EchoTokens.gap),
+          Text(
+            chars == 0 ? ' ' : '$chars characters · ${_fmt(estimate)}',
+            style: TextStyle(
+              color: longText ? EchoTokens.accent : EchoTokens.secondary,
+              fontSize: longText ? 14 : 12,
+              fontWeight: longText ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
+          const SizedBox(height: EchoTokens.gap),
+          Row(
+            children: [
+              TextButton(
+                onPressed: () {
+                  _text.clear();
+                  notifier.touch();
+                },
+                child: const Text(
+                  'Clear',
+                  style: TextStyle(color: EchoTokens.secondary),
+                ),
+              ),
+              const Spacer(),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: EchoTokens.accent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 14,
+                  ),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: chars == 0
+                    ? null
+                    : () => notifier.readAloud(_text.text),
+                child: const Text('Read aloud'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// State 3 — the dashboard. Sentence progress, a 2px ambient progress line,
+/// pause/resume and stop. The window is back on pass-through flags, so
+/// WhatsApp scrolls underneath while this plays.
+class DashboardBar extends ConsumerWidget {
+  const DashboardBar({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ui = ref.watch(overlayControllerProvider);
+    final notifier = ref.read(overlayControllerProvider.notifier);
+
+    final noVoice = ui.play == PlayState.noVoice;
+    final playing = ui.play == PlayState.playing;
+    final total = ui.chunkCount == 0 ? 1 : ui.chunkCount;
+    final current = (ui.chunkIndex + 1).clamp(1, total);
+
+    return Container(
+      margin: const EdgeInsets.all(8),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      decoration: BoxDecoration(
+        color: EchoTokens.surface,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: EchoTokens.shadow,
+      ),
+      child: noVoice
+          ? Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'No voice data installed',
+                    style:
+                        TextStyle(color: EchoTokens.text, fontSize: 13),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => notifier.installVoiceData(),
+                  child: const Text(
+                    'Install voices',
+                    style: TextStyle(color: EchoTokens.accent),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '$current of $total',
+                        style: const TextStyle(
+                          color: EchoTokens.secondary,
+                          fontSize: 13,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    _RoundIcon(
+                      label: playing ? 'Pause' : 'Resume',
+                      icon: playing
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      onTap: () =>
+                          playing ? notifier.pause() : notifier.resume(),
+                    ),
+                    const SizedBox(width: 8),
+                    _RoundIcon(
+                      label: 'Stop',
+                      icon: Icons.stop_rounded,
+                      onTap: () => notifier.stopReading(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(1),
+                  child: LinearProgressIndicator(
+                    value: ui.chunkIndex / total,
+                    minHeight: 2,
+                    color: EchoTokens.accent.withValues(alpha: 0.7),
+                    backgroundColor: EchoTokens.canvas,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _RoundIcon extends StatelessWidget {
+  const _RoundIcon({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: label,
+      button: true,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: const BoxDecoration(
+            color: EchoTokens.canvas,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 22, color: EchoTokens.accent),
         ),
       ),
     );

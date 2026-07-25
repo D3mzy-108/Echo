@@ -3,6 +3,13 @@ package com.demilade.echo_native;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+
+import java.util.HashMap;
+import java.util.Map;
 
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.plugin.common.MethodCall;
@@ -12,7 +19,7 @@ import io.flutter.plugin.common.MethodChannel;
  * Registered automatically into every FlutterEngine in the process, which is
  * the whole point: the overlay's service-hosted engine has no PlatformPlugin,
  * so Flutter's own Clipboard channel has no listener there. This shim talks
- * to ClipboardManager directly with the application context.
+ * to the platform directly with the application context.
  */
 public class EchoNativePlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
     private MethodChannel channel;
@@ -27,10 +34,27 @@ public class EchoNativePlugin implements FlutterPlugin, MethodChannel.MethodCall
 
     @Override
     public void onMethodCall(MethodCall call, MethodChannel.Result result) {
-        if ("readClipboard".equals(call.method)) {
-            result.success(readClipboard());
-        } else {
-            result.notImplemented();
+        switch (call.method) {
+            case "readClipboard":
+                result.success(readClipboard());
+                break;
+            case "deviceInfo":
+                Map<String, String> info = new HashMap<>();
+                info.put("manufacturer", Build.MANUFACTURER);
+                info.put("brand", Build.BRAND);
+                info.put("model", Build.MODEL);
+                result.success(info);
+                break;
+            case "installTtsData":
+                result.success(startActivitySafely(
+                        new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)));
+                break;
+            case "openBatterySettings":
+                result.success(startActivitySafely(
+                        new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
+                break;
+            default:
+                result.notImplemented();
         }
     }
 
@@ -52,6 +76,17 @@ public class EchoNativePlugin implements FlutterPlugin, MethodChannel.MethodCall
             return s.isEmpty() ? null : s;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** NEW_TASK because we launch from an application (or service) context. */
+    private boolean startActivitySafely(Intent intent) {
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

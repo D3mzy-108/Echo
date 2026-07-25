@@ -14,4 +14,18 @@ class EchoNative {
   /// (the overlay must flip to a focusable flag first).
   static Future<String?> readClipboard() =>
       _channel.invokeMethod<String>('readClipboard');
+
+  /// manufacturer / brand / model, lowercase nothing — caller normalises.
+  static Future<Map<String, String>> deviceInfo() async {
+    final raw = await _channel.invokeMapMethod<String, String>('deviceInfo');
+    return raw ?? const {};
+  }
+
+  /// Fires ACTION_INSTALL_TTS_DATA. False if no engine handles it.
+  static Future<bool> installTtsData() async =>
+      await _channel.invokeMethod<bool>('installTtsData') ?? false;
+
+  /// Opens the battery-optimisation exemption list. False if unavailable.
+  static Future<bool> openBatterySettings() async =>
+      await _channel.invokeMethod<bool>('openBatterySettings') ?? false;
 }

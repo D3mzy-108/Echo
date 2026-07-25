@@ -1,0 +1,157 @@
+import 'dart:async';
+
+import 'package:echo_native/echo_native.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+
+import '../core/text_pipeline.dart';
+
+enum PlayState { idle, playing, paused, noVoice }
+
+/// Speaks a chunk list start to finish, tracks position, and survives
+/// pause/resume/stop without trusting OEM TTS engines.
+///
+/// Pause is stop-and-remember: the engine's own pause() is inconsistent
+/// across OEM implementations, our cursor is not. Cost: resume re-reads the
+/// current sentence from its start, which sounds natural anyway.
+class TtsController {
+  TtsController({this.onUpdate, this.onComplete, this.onCursor});
+
+  /// Poked on every observable change; the overlay notifier re-reads state.
+  final void Function()? onUpdate;
+  final void Function()? onComplete;
+
+  /// Fired as the cursor advances — persistence hook (M8).
+  final void Function(int chunkIndex)? onCursor;
+
+  final FlutterTts _tts = FlutterTts();
+
+  PlayState _state = PlayState.idle;
+  List<String> _chunks = const [];
+  int _index = 0;
+  bool _initialized = false;
+
+  /// Increments on stop/pause/replay so a stale _run loop notices it has
+  /// been superseded and exits without touching shared state.
+  int _runToken = 0;
+
+  PlayState get state => _state;
+  int get chunkIndex => _index;
+  int get chunkCount => _chunks.length;
+
+  Future<void> init({double rate = 0.5}) async {
+    if (_initialized) return;
+    _initialized = true;
+    await _checkVoices();
+    await _tts.setLanguage('en-US');
+    await _tts.setSpeechRate(rate); // Android's scale is not linear; by ear
+    await _tts.awaitSpeakCompletion(true);
+    try {
+      // Ducks music instead of talking over it.
+      await _tts.setAudioAttributesForNavigation();
+    } catch (_) {
+      // Non-Android or old engine: ducking is a nicety, not a dependency.
+    }
+    _tts.setErrorHandler((msg) {
+      _state = PlayState.idle;
+      _notify();
+    });
+    // Keeps a pending speak() future from dangling when stop() interrupts.
+    _tts.setCancelHandler(() {});
+  }
+
+  /// Missing voice data is common on fresh budget devices — speak() silently
+  /// no-ops. Detect it so the UI can offer ACTION_INSTALL_TTS_DATA instead.
+  Future<void> _checkVoices() async {
+    try {
+      final langs = await _tts.getLanguages;
+      final hasEnglish = langs is List &&
+          langs.any((l) => l.toString().toLowerCase().startsWith('en'));
+      if (!hasEnglish) {
+        _state = PlayState.noVoice;
+        _notify();
+      }
+    } catch (_) {
+      // Engine didn't answer; let speak() be the judge.
+    }
+  }
+
+  Future<void> setRate(double rate) => _tts.setSpeechRate(rate);
+
+  Future<bool> installVoiceData() => EchoNative.installTtsData();
+
+  Future<void> recheckVoices() async {
+    if (_state != PlayState.noVoice) return;
+    _state = PlayState.idle;
+    await _checkVoices();
+    _notify();
+  }
+
+  Future<void> play(List<String> chunks, {int startAt = 0}) async {
+    await init();
+    if (_state == PlayState.noVoice || chunks.isEmpty) {
+      _notify();
+      return;
+    }
+    _runToken++;
+    await _tts.stop();
+    _chunks = chunks;
+    _index = startAt.clamp(0, chunks.length - 1);
+    _state = PlayState.playing;
+    _notify();
+    await _run();
+  }
+
+  Future<void> _run() async {
+    final token = ++_runToken;
+    while (_index < _chunks.length &&
+        _state == PlayState.playing &&
+        token == _runToken) {
+      final chunk = _chunks[_index];
+      try {
+        // Known sharp edge: on some flutter_tts versions, stop() while a
+        // speak() future is pending leaves that future unresolved forever.
+        await _tts.speak(chunk).timeout(
+              estimateSpokenDuration(chunk) * 2 + const Duration(seconds: 5),
+              onTimeout: () => 0,
+            );
+      } catch (_) {
+        // A bad chunk shouldn't kill the whole read.
+      }
+      if (_state != PlayState.playing || token != _runToken) return;
+      _index++;
+      onCursor?.call(_index);
+      _notify();
+    }
+    if (token == _runToken && _index >= _chunks.length) {
+      _state = PlayState.idle;
+      _index = 0;
+      _notify();
+      onComplete?.call();
+    }
+  }
+
+  Future<void> pause() async {
+    if (_state != PlayState.playing) return;
+    _state = PlayState.paused;
+    _runToken++; // retire the running loop
+    await _tts.stop();
+    _notify();
+  }
+
+  Future<void> resume() async {
+    if (_state != PlayState.paused) return;
+    _state = PlayState.playing;
+    _notify();
+    await _run();
+  }
+
+  Future<void> stop() async {
+    _state = PlayState.idle;
+    _index = 0;
+    _runToken++;
+    await _tts.stop();
+    _notify();
+  }
+
+  void _notify() => onUpdate?.call();
+}
