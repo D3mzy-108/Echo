@@ -36,7 +36,47 @@ channel and sideload).
 - [ ] Phone call arrives mid-read → TTS should stop or duck; app should
       not crash (error handler resets state).
 
+## B2. Getting it installed (hit on the first real phone)
+
+Sideloaded, self-signed APKs trip two separate walls. Both are expected;
+both are tester-facing.
+
+- [ ] **Play Protect** blocks install/launch → Play Store → profile →
+      Play Protect → find Echo → More details → **Install anyway**. If it
+      still refuses, temporarily disable "Scan apps with Play Protect",
+      install, re-enable. Nigeria is inside Google's enhanced
+      fraud-protection programme, so this is more aggressive here than on
+      a US/EU phone.
+- [ ] **"Display over other apps" greyed out** = Android 13+ Restricted
+      Settings, applied because the APK came from a file manager /
+      messaging app. Fix: Settings → Apps → Echo → **⋮ (top-right) →
+      Allow restricted settings** → confirm with PIN. On some skins the
+      menu item only appears after you tap the greyed toggle once.
+- [ ] Confirm the above is unnecessary via `adb install` (shell is a
+      trusted installer) and via Firebase App Distribution — if App
+      Distribution still trips Restricted Settings, the onboarding screen
+      needs this text too.
+
 ## C. Overlay behaviour under real use
+
+### C1. Panel placement and dismissal (reworked — verify on device)
+
+- [ ] Drag the bubble hard against the **top** edge, tap it: panel is
+      centered and fully on-screen (was overflowing off the top).
+- [ ] Same against the **bottom** edge, and both side edges.
+- [ ] **Swipe the panel** in any direction → it fades out and the bubble
+      returns, dimmed, to where it was parked.
+- [ ] Short swipe (under ~96px) → panel springs back, nothing dismissed.
+- [ ] **Tap outside the panel** (anywhere on the dimmed area) → dismisses.
+- [ ] **Back gesture/button** while the panel is open → dismisses, and
+      does NOT close WhatsApp underneath.
+- [ ] Tap the field → keyboard opens → panel rides above it, Read aloud
+      still reachable.
+- [ ] While the panel is open the whole screen is modal (WhatsApp doesn't
+      receive taps). Confirm that feels right rather than alarming — this
+      is the one deliberate trade of the fullscreen-window approach.
+- [ ] After playback starts, the dashboard bar appears near where the
+      bubble was, fully on-screen, and WhatsApp scrolls underneath again.
 
 - [ ] Bubble drag + edge snap feels right; window never blocks WhatsApp
       taps around it.
