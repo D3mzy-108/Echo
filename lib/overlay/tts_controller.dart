@@ -4,6 +4,7 @@ import 'package:echo_native/echo_native.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import '../core/text_pipeline.dart';
+import '../core/voice_settings.dart';
 
 enum PlayState { idle, playing, paused, noVoice }
 
@@ -38,12 +39,12 @@ class TtsController {
   int get chunkIndex => _index;
   int get chunkCount => _chunks.length;
 
-  Future<void> init({double rate = 0.5}) async {
+  Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
     await _checkVoices();
     await _tts.setLanguage('en-US');
-    await _tts.setSpeechRate(rate); // Android's scale is not linear; by ear
+    await applySettings();
     await _tts.awaitSpeakCompletion(true);
     try {
       // Ducks music instead of talking over it.
@@ -75,7 +76,27 @@ class TtsController {
     }
   }
 
-  Future<void> setRate(double rate) => _tts.setSpeechRate(rate);
+  /// Pulls the user's pick from disk and applies it. Called before every
+  /// read, not just at startup: the voice is chosen in the launcher's
+  /// engine, so the overlay only ever learns about a change by re-reading
+  /// (and `fresh` is what defeats this engine's own prefs cache).
+  Future<void> applySettings() async {
+    final settings = await VoiceSettings.load(fresh: true);
+    try {
+      final name = settings.systemVoiceName;
+      final locale = settings.systemVoiceLocale;
+      if (settings.kind == VoiceKind.system && name != null && locale != null) {
+        await _tts.setVoice({'name': name, 'locale': locale});
+      }
+      await _tts.setSpeechRate(settings.rate);
+      await _tts.setPitch(settings.pitch);
+      // ignore: avoid_print
+      print('ECHO voice=${name ?? 'engine default'} rate=${settings.rate}');
+    } catch (_) {
+      // A voice can vanish (uninstalled, or a network voice while offline).
+      // Falling back to the engine default is better than not speaking.
+    }
+  }
 
   Future<bool> installVoiceData() => EchoNative.installTtsData();
 
@@ -88,6 +109,7 @@ class TtsController {
 
   Future<void> play(List<String> chunks, {int startAt = 0}) async {
     await init();
+    await applySettings();
     if (_state == PlayState.noVoice || chunks.isEmpty) {
       _notify();
       return;

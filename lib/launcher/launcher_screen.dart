@@ -5,6 +5,7 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../overlay/overlay_controller.dart' show OverlayWindows;
+import 'voice_page.dart';
 
 /// The main app has exactly one job: get permission, start the overlay, then
 /// get out of the way. This screen doubles as the tester onboarding (M8):
@@ -188,6 +189,34 @@ class _LauncherScreenState extends State<LauncherScreen>
             const SizedBox(height: 24),
             ..._actions(theme),
             const SizedBox(height: 16),
+            Card(
+              elevation: 0,
+              color: const Color(0xFFF8FAFC),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                leading: const Icon(
+                  Icons.record_voice_over_outlined,
+                  color: Color(0xFF818CF8),
+                ),
+                title: const Text('Voice'),
+                subtitle: const Text(
+                  'Choose how Echo sounds',
+                  style: TextStyle(fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right, size: 20),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const VoicePage(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
             Center(
               child: TextButton(
                 onPressed: _copySample,

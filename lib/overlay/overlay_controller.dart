@@ -96,7 +96,6 @@ class OverlayController extends Notifier<OverlayUiState> {
   // completion or explicit stop.
   static const _kCursorHash = 'echo.cursor.hash';
   static const _kCursorIndex = 'echo.cursor.index';
-  static const _kRate = 'echo.rate';
   String? _playingHash;
 
   @override
@@ -110,10 +109,7 @@ class OverlayController extends Notifier<OverlayUiState> {
     return const OverlayUiState();
   }
 
-  Future<void> _initTts() async {
-    final prefs = await SharedPreferences.getInstance();
-    await tts.init(rate: prefs.getDouble(_kRate) ?? 0.5);
-  }
+  Future<void> _initTts() => tts.init();
 
   void _log(String m) {
     // ignore: avoid_print
