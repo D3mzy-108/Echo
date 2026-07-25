@@ -34,6 +34,21 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Impeller's GLES backend stalls the raster pipeline on Android 16
+             emulators (frames freeze, input looks dead). Skia renders this
+             app's simple UI fine everywhere. Re-evaluate on real hardware. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
+        <!-- flutter_overlay_window ships no service declaration of its own;
+             without this the overlay fails with "Unable to start service …
+             not found". The type feeds the plugin's untyped startForeground()
+             call — mediaPlayback matches what Echo does and pairs with the
+             FOREGROUND_SERVICE_MEDIA_PLAYBACK permission above. -->
+        <service
+            android:name="flutter.overlay.window.flutter_overlay_window.OverlayService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

@@ -17,7 +17,7 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "com.demilade.echo"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36 // flutter_tts requires 36
     ndkVersion = "27.0.12077973" // highest version required across plugins
 
     compileOptions {
@@ -55,6 +55,14 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            // R8 renames flutter_overlay_window's OverlayService while the
+            // merged manifest keeps the original name — the overlay then
+            // fails only in release ("Unable to start service ... not
+            // found"). Java-side shrinking saves ~nothing here (the APK is
+            // dominated by the Flutter engine + AOT snapshot), so keep the
+            // whole bug class off the table.
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }
