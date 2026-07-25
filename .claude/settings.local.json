@@ -12,7 +12,11 @@
       "PowerShell($pw = -join \\(\\(48..57\\)+\\(65..90\\)+\\(97..122\\) | Get-Random -Count 28 | ForEach-Object {[char]$_}\\); & \"C:\\\\Program Files\\\\Java\\\\jdk-17\\\\bin\\\\keytool.exe\" -genkeypair -v -keystore android\\\\app\\\\echo-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias echo -storepass $pw -keypass $pw -dname \"CN=Echo, OU=Mobile, O=Demilade, C=NG\"; if \\($?\\) { \"storePassword=$pw`nkeyPassword=$pw`nkeyAlias=echo`nstoreFile=echo-release.jks\" | Out-File -FilePath android\\\\key.properties -Encoding ascii; \"key.properties written\" })",
       "Bash(git init *)",
       "Bash(git add *)",
-      "Bash(git commit -m 'M0: scaffold, pinned dependencies, manifest permissions, release signing *)"
+      "Bash(git commit -m 'M0: scaffold, pinned dependencies, manifest permissions, release signing *)",
+      "PowerShell(flutter build apk --release)",
+      "PowerShell(Get-Content \"C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--Users-HP-Desktop-PROJECTS-Flutter-echo\\\\9360bad7-9701-4eb9-a365-a87d3aa95b0f\\\\tasks\\\\blej83vh1.output\" -Tail 15; Get-Item build\\\\app\\\\outputs\\\\flutter-apk\\\\app-release.apk | Select-Object Name, @{N='SizeMB';E={[math]::Round\\($_.Length/1MB,1\\)}})",
+      "PowerShell($bt = Get-ChildItem \"$env:LOCALAPPDATA\\\\Android\\\\Sdk\\\\build-tools\" | Sort-Object Name -Descending | Select-Object -First 1; & \"$\\($bt.FullName\\)\\\\apksigner.bat\" verify --print-certs build\\\\app\\\\outputs\\\\flutter-apk\\\\app-release.apk)",
+      "Bash(git commit -m 'M0: pin ndkVersion 27 requested by plugins *)"
     ]
   }
 }

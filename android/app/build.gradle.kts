@@ -18,7 +18,7 @@ val keystoreProperties = Properties().apply {
 android {
     namespace = "com.demilade.echo"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = "27.0.12077973" // highest version required across plugins
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
