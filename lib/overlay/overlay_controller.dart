@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:echo_native/echo_native.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
@@ -10,15 +11,20 @@ import 'tts_controller.dart';
 
 enum PanelState { ghost, intercept, dashboard }
 
-/// Window sizes in dp (the plugin converts natively). Keep the window tight
-/// to the content: a large transparent window swallows taps in its empty
-/// regions and WhatsApp stops responding around the invisible bubble.
+/// Window sizes in dp (the plugin converts natively). Ghost and dashboard
+/// stay tight to their content: a large transparent window swallows taps in
+/// its empty regions and WhatsApp stops responding around the invisible
+/// bubble. The intercept is the exception — it goes full-screen on purpose,
+/// with the panel centered by Flutter (immune to where the bubble was
+/// dragged) and the scrim doubling as tap-outside-to-dismiss.
 class OverlayWindows {
   OverlayWindows._();
 
   static const ghost = (w: 96, h: 96);
-  static const intercept = (w: 340, h: 480);
   static const dashboard = (w: 320, h: 96);
+
+  /// Max size of the intercept panel widget inside the fullscreen window.
+  static const panel = (w: 340.0, h: 480.0);
 }
 
 class OverlayUiState {
@@ -30,6 +36,7 @@ class OverlayUiState {
     this.grabbedText = '',
     this.grabFailed = false,
     this.grabSession = 0,
+    this.ghostStartsDimmed = false,
   });
 
   final PanelState panel;
@@ -43,6 +50,10 @@ class OverlayUiState {
   final bool grabFailed;
   final int grabSession;
 
+  /// After a deliberate dismiss the bubble should return already faded —
+  /// waiting out the 5s fade would read as "it didn't take".
+  final bool ghostStartsDimmed;
+
   OverlayUiState copyWith({
     PanelState? panel,
     PlayState? play,
@@ -51,6 +62,7 @@ class OverlayUiState {
     String? grabbedText,
     bool? grabFailed,
     int? grabSession,
+    bool? ghostStartsDimmed,
   }) {
     return OverlayUiState(
       panel: panel ?? this.panel,
@@ -60,6 +72,7 @@ class OverlayUiState {
       grabbedText: grabbedText ?? this.grabbedText,
       grabFailed: grabFailed ?? this.grabFailed,
       grabSession: grabSession ?? this.grabSession,
+      ghostStartsDimmed: ghostStartsDimmed ?? this.ghostStartsDimmed,
     );
   }
 }
@@ -104,16 +117,42 @@ class OverlayController extends Notifier<OverlayUiState> {
   // animates it) — otherwise the growing widget is clipped by the still-
   // small window. Collapsing: swap content out first, shrink after.
 
+  /// Where the bubble sat before expanding, so dismissing puts it back
+  /// instead of snapping it to wherever the fullscreen window landed.
+  OverlayPosition? _ghostAnchor;
+
+  /// Full display size in dp. Read from `display`, not from the view: the
+  /// overlay's own FlutterView reports the *window* size, which is 96dp
+  /// while the ghost is showing.
+  ({int w, int h}) _screenDp() {
+    final display = ui.PlatformDispatcher.instance.views.first.display;
+    final ratio = display.devicePixelRatio;
+    if (ratio <= 0) return (w: 420, h: 900);
+    return (
+      w: (display.size.width / ratio).round().clamp(320, 4000),
+      h: (display.size.height / ratio).round().clamp(480, 4000),
+    );
+  }
+
   Future<void> tapGhost() async {
     if (state.panel != PanelState.ghost) return;
-    // Dock back to the right-center anchor so the expanded panel is fully
-    // on-screen even if the bubble was dragged somewhere wild.
+    try {
+      _ghostAnchor = await FlutterOverlayWindow.getOverlayPosition();
+    } catch (_) {
+      _ghostAnchor = null;
+    }
+    // Go fullscreen and let Flutter lay the panel out. A fixed-size window
+    // inherits the bubble's position, so a bubble parked near the top edge
+    // pushed the panel off-screen; centering inside a fullscreen window is
+    // immune to that, and the surrounding scrim becomes the tap-outside
+    // dismiss target.
+    final screen = _screenDp();
+    // Resize *then* move: resizing re-anchors the window against its
+    // gravity, so moving first leaves a fullscreen window still hanging off
+    // wherever the bubble was parked (panel ends up half off-screen when the
+    // bubble is near the bottom).
+    await FlutterOverlayWindow.resizeOverlay(screen.w, screen.h, false);
     await FlutterOverlayWindow.moveOverlay(const OverlayPosition(0, 0));
-    await FlutterOverlayWindow.resizeOverlay(
-      OverlayWindows.intercept.w,
-      OverlayWindows.intercept.h,
-      false,
-    );
     await FlutterOverlayWindow.updateFlag(OverlayFlag.focusPointer);
     final text = await _grabClipboard();
     _log('grab → ${text == null ? '<empty>' : '${text.length} chars'}');
@@ -181,6 +220,11 @@ class OverlayController extends Notifier<OverlayUiState> {
       OverlayWindows.dashboard.h,
       false,
     );
+    // The intercept left the window parked at the origin, which puts the bar
+    // under the status bar. Put it back near where the bubble was — that's
+    // where the user is already looking.
+    final anchor = _ghostAnchor;
+    if (anchor != null) await FlutterOverlayWindow.moveOverlay(anchor);
     unawaited(tts.play(prepared.chunks, startAt: startAt));
   }
 
@@ -201,10 +245,19 @@ class OverlayController extends Notifier<OverlayUiState> {
     await collapseToGhost();
   }
 
-  Future<void> collapseToGhost() async {
+  /// User-initiated dismiss: swipe the panel away, tap the scrim, or press
+  /// back. Same collapse, but the bubble returns already dimmed so it reads
+  /// as "put away" rather than "re-summoned".
+  Future<void> dismissToGhost() async {
+    if (state.panel != PanelState.intercept) return;
+    _log('dismissed');
+    await collapseToGhost(dimmed: true);
+  }
+
+  Future<void> collapseToGhost({bool dimmed = false}) async {
     if (state.panel == PanelState.ghost) return;
     _cancelIdle();
-    state = state.copyWith(panel: PanelState.ghost);
+    state = state.copyWith(panel: PanelState.ghost, ghostStartsDimmed: dimmed);
     await Future.delayed(const Duration(milliseconds: 180));
     await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
     await FlutterOverlayWindow.resizeOverlay(
@@ -212,6 +265,12 @@ class OverlayController extends Notifier<OverlayUiState> {
       OverlayWindows.ghost.h,
       true,
     );
+    // Put the bubble back where the user left it.
+    final anchor = _ghostAnchor;
+    if (anchor != null) {
+      await FlutterOverlayWindow.moveOverlay(anchor);
+      _ghostAnchor = null;
+    }
   }
 
   Future<void> installVoiceData() async {

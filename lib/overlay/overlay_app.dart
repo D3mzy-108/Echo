@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -87,17 +89,35 @@ class GhostBubble extends ConsumerStatefulWidget {
 
 class _GhostBubbleState extends ConsumerState<GhostBubble> {
   bool _dimmed = false;
+  Timer? _fade;
 
   @override
   void initState() {
     super.initState();
-    _armFade();
+    // A dismissed bubble comes back already faded; a fresh one fades after
+    // the idle beat.
+    _dimmed = ref.read(overlayControllerProvider).ghostStartsDimmed;
+    if (!_dimmed) _armFade();
   }
 
+  @override
+  void dispose() {
+    _fade?.cancel();
+    super.dispose();
+  }
+
+  /// Re-armable, unlike the previous fire-once Future.delayed: waking the
+  /// bubble has to schedule the next fade or it stays bright forever.
   void _armFade() {
-    Future.delayed(const Duration(seconds: 5), () {
+    _fade?.cancel();
+    _fade = Timer(const Duration(seconds: 5), () {
       if (mounted) setState(() => _dimmed = true);
     });
+  }
+
+  void _wake() {
+    setState(() => _dimmed = false);
+    _armFade();
   }
 
   @override
@@ -105,7 +125,8 @@ class _GhostBubbleState extends ConsumerState<GhostBubble> {
     return Center(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _dimmed = false),
+        onTapDown: (_) => _wake(),
+        onTapCancel: _armFade, // drag start counts as a cancel
         onTap: () => ref.read(overlayControllerProvider.notifier).tapGhost(),
         child: AnimatedOpacity(
           opacity: _dimmed ? 0.4 : 1.0,
@@ -143,6 +164,13 @@ class InterceptPanel extends ConsumerStatefulWidget {
 class _InterceptPanelState extends ConsumerState<InterceptPanel> {
   late final TextEditingController _text;
 
+  /// Live drag offset in logical pixels while swiping the panel away.
+  Offset _drag = Offset.zero;
+  bool _dragging = false;
+
+  static const _dismissDistance = 96.0;
+  static const _dismissVelocity = 700.0;
+
   @override
   void initState() {
     super.initState();
@@ -161,6 +189,31 @@ class _InterceptPanelState extends ConsumerState<InterceptPanel> {
     super.dispose();
   }
 
+  void _dismiss() =>
+      ref.read(overlayControllerProvider.notifier).dismissToGhost();
+
+  void _onPanUpdate(DragUpdateDetails d) {
+    ref.read(overlayControllerProvider.notifier).touch();
+    setState(() {
+      _dragging = true;
+      _drag += d.delta;
+    });
+  }
+
+  void _onPanEnd(DragEndDetails d) {
+    final v = d.velocity.pixelsPerSecond;
+    final flung = v.distance > _dismissVelocity;
+    final far = _drag.distance > _dismissDistance;
+    if (flung || far) {
+      _dismiss();
+      return;
+    }
+    setState(() {
+      _dragging = false;
+      _drag = Offset.zero; // springs back, animated by AnimatedSlide
+    });
+  }
+
   String _fmt(Duration d) {
     if (d.inSeconds < 45) return 'under a minute';
     final mins = (d.inSeconds / 60).round();
@@ -177,85 +230,175 @@ class _InterceptPanelState extends ConsumerState<InterceptPanel> {
     // headline — nobody wants to discover they committed to 11 minutes.
     final longText = chars > 8000;
 
-    return Container(
-      margin: const EdgeInsets.all(8),
-      padding: const EdgeInsets.all(EchoTokens.pad),
-      decoration: BoxDecoration(
-        color: EchoTokens.surface,
-        borderRadius: BorderRadius.circular(EchoTokens.panelRadius),
-        boxShadow: EchoTokens.shadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    // The window is fullscreen in this state, so Flutter — not the window
+    // manager — decides where the panel sits. It stays centered and inside
+    // the safe area regardless of where the bubble was parked.
+    final dragFade = (1 - _drag.distance / 260).clamp(0.45, 1.0).toDouble();
+    final snap = _dragging ? Duration.zero : const Duration(milliseconds: 200);
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _dismiss();
+      },
+      child: Stack(
         children: [
-          Expanded(
-            child: TextField(
-              controller: _text,
-              maxLines: null,
-              expands: true,
-              textAlignVertical: TextAlignVertical.top,
-              style: const TextStyle(
-                color: EchoTokens.text,
-                fontSize: 14,
-                height: 1.45,
-              ),
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: EchoTokens.canvas,
-                hintText: ui.grabFailed
-                    ? 'Nothing copied yet. Copy a message, then tap Echo — '
-                        'or paste here.'
-                    : null,
-                hintStyle:
-                    const TextStyle(color: EchoTokens.secondary, fontSize: 13),
-                contentPadding: const EdgeInsets.all(14),
-                border: OutlineInputBorder(
-                  borderRadius:
-                      BorderRadius.circular(EchoTokens.nestedRadius),
-                  borderSide: BorderSide.none,
-                ),
-              ),
+          // Scrim: tap anywhere outside the panel to put Echo away. This is
+          // also what makes the fullscreen window feel modal rather than
+          // like a hijacked screen.
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _dismiss,
+              child: const ColoredBox(color: Color(0x0D0F172A)),
             ),
           ),
-          const SizedBox(height: EchoTokens.gap),
-          Text(
-            chars == 0 ? ' ' : '$chars characters · ${_fmt(estimate)}',
-            style: TextStyle(
-              color: longText ? EchoTokens.accent : EchoTokens.secondary,
-              fontSize: longText ? 14 : 12,
-              fontWeight: longText ? FontWeight.w600 : FontWeight.w400,
-            ),
-          ),
-          const SizedBox(height: EchoTokens.gap),
-          Row(
-            children: [
-              TextButton(
-                onPressed: () {
-                  _text.clear();
-                  notifier.touch();
-                },
-                child: const Text(
-                  'Clear',
-                  style: TextStyle(color: EchoTokens.secondary),
-                ),
+          SafeArea(
+            minimum: const EdgeInsets.all(12),
+            child: AnimatedPadding(
+              // Ride above the keyboard rather than hiding behind it.
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
               ),
-              const Spacer(),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: EchoTokens.accent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
+              duration: const Duration(milliseconds: 150),
+              curve: Curves.easeOut,
+              child: Center(
+                child: AnimatedSlide(
+                  offset: Offset(
+                    _drag.dx / OverlayWindows.panel.w,
+                    _drag.dy / OverlayWindows.panel.h,
                   ),
-                  shape: const StadiumBorder(),
+                  duration: snap,
+                  curve: Curves.easeOut,
+                  child: AnimatedOpacity(
+                    opacity: dragFade,
+                    duration: snap,
+                    child: GestureDetector(
+                      // Swipe the panel in any direction to dismiss; short
+                      // drags spring back.
+                      onPanUpdate: _onPanUpdate,
+                      onPanEnd: _onPanEnd,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: OverlayWindows.panel.w,
+                          maxHeight: OverlayWindows.panel.h,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(EchoTokens.pad),
+                          decoration: BoxDecoration(
+                            color: EchoTokens.surface,
+                            borderRadius: BorderRadius.circular(
+                              EchoTokens.panelRadius,
+                            ),
+                            boxShadow: EchoTokens.shadow,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Grab handle: a visual affordance for the
+                              // swipe-to-dismiss gesture.
+                              Center(
+                                child: Container(
+                                  width: 36,
+                                  height: 4,
+                                  margin: const EdgeInsets.only(bottom: 16),
+                                  decoration: BoxDecoration(
+                                    color: EchoTokens.canvas,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: TextField(
+                                  controller: _text,
+                                  maxLines: null,
+                                  expands: true,
+                                  textAlignVertical: TextAlignVertical.top,
+                                  style: const TextStyle(
+                                    color: EchoTokens.text,
+                                    fontSize: 14,
+                                    height: 1.45,
+                                  ),
+                                  decoration: InputDecoration(
+                                    filled: true,
+                                    fillColor: EchoTokens.canvas,
+                                    hintText: ui.grabFailed
+                                        ? 'Nothing copied yet. Copy a '
+                                            'message, then tap Echo — or '
+                                            'paste here.'
+                                        : null,
+                                    hintStyle: const TextStyle(
+                                      color: EchoTokens.secondary,
+                                      fontSize: 13,
+                                    ),
+                                    contentPadding: const EdgeInsets.all(14),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        EchoTokens.nestedRadius,
+                                      ),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: EchoTokens.gap),
+                              Text(
+                                chars == 0
+                                    ? ' '
+                                    : '$chars characters · '
+                                        '${_fmt(estimate)}',
+                                style: TextStyle(
+                                  color: longText
+                                      ? EchoTokens.accent
+                                      : EchoTokens.secondary,
+                                  fontSize: longText ? 14 : 12,
+                                  fontWeight: longText
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                              const SizedBox(height: EchoTokens.gap),
+                              Row(
+                                children: [
+                                  TextButton(
+                                    onPressed: () {
+                                      _text.clear();
+                                      notifier.touch();
+                                    },
+                                    child: const Text(
+                                      'Clear',
+                                      style: TextStyle(
+                                        color: EchoTokens.secondary,
+                                      ),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: EchoTokens.accent,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 24,
+                                        vertical: 14,
+                                      ),
+                                      shape: const StadiumBorder(),
+                                    ),
+                                    onPressed: chars == 0
+                                        ? null
+                                        : () => notifier.readAloud(_text.text),
+                                    child: const Text('Read aloud'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-                onPressed: chars == 0
-                    ? null
-                    : () => notifier.readAloud(_text.text),
-                child: const Text('Read aloud'),
               ),
-            ],
+            ),
           ),
         ],
       ),
