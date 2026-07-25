@@ -37,6 +37,7 @@ class OverlayUiState {
     this.grabFailed = false,
     this.grabSession = 0,
     this.ghostStartsDimmed = false,
+    this.transitioning = false,
   });
 
   final PanelState panel;
@@ -54,6 +55,11 @@ class OverlayUiState {
   /// waiting out the 5s fade would read as "it didn't take".
   final bool ghostStartsDimmed;
 
+  /// True while the window is being resized/moved between states. Nothing
+  /// is drawn during that gap: a widget rendered against a window that is
+  /// about to change size lands in the wrong place for a frame or two.
+  final bool transitioning;
+
   OverlayUiState copyWith({
     PanelState? panel,
     PlayState? play,
@@ -63,6 +69,7 @@ class OverlayUiState {
     bool? grabFailed,
     int? grabSession,
     bool? ghostStartsDimmed,
+    bool? transitioning,
   }) {
     return OverlayUiState(
       panel: panel ?? this.panel,
@@ -73,6 +80,7 @@ class OverlayUiState {
       grabFailed: grabFailed ?? this.grabFailed,
       grabSession: grabSession ?? this.grabSession,
       ghostStartsDimmed: ghostStartsDimmed ?? this.ghostStartsDimmed,
+      transitioning: transitioning ?? this.transitioning,
     );
   }
 }
@@ -113,13 +121,35 @@ class OverlayController extends Notifier<OverlayUiState> {
   }
 
   // ── Transitions ─────────────────────────────────────────────────────────
-  // Expanding: resize the window first, then swap content in (the switcher
-  // animates it) — otherwise the growing widget is clipped by the still-
-  // small window. Collapsing: swap content out first, shrink after.
+  // Every transition is: hide content → move/resize the window → show the
+  // new content. Widgets are never drawn against a window that is about to
+  // change shape, and transitions never overlap (see _serialize).
 
   /// Where the bubble sat before expanding, so dismissing puts it back
   /// instead of snapping it to wherever the fullscreen window landed.
   OverlayPosition? _ghostAnchor;
+
+  /// Serializes window transitions. A transition spans several awaited
+  /// plugin calls, so dismissing and immediately re-tapping used to run
+  /// collapse and expand concurrently — they interleaved their
+  /// resize/move calls and the window ended up the wrong size or anchored
+  /// off-screen (panel half into the top or bottom edge). Queueing means
+  /// the collapse always finishes before the expand begins.
+  Future<void> _queue = Future<void>.value();
+
+  Future<void> _serialize(Future<void> Function() action) {
+    final done = Completer<void>();
+    _queue = _queue.then((_) async {
+      try {
+        await action();
+      } catch (e) {
+        _log('transition failed: $e');
+      } finally {
+        done.complete();
+      }
+    });
+    return done.future;
+  }
 
   /// Full display size in dp. Read from `display`, not from the view: the
   /// overlay's own FlutterView reports the *window* size, which is 96dp
@@ -134,36 +164,46 @@ class OverlayController extends Notifier<OverlayUiState> {
     );
   }
 
-  Future<void> tapGhost() async {
-    if (state.panel != PanelState.ghost) return;
-    try {
-      _ghostAnchor = await FlutterOverlayWindow.getOverlayPosition();
-    } catch (_) {
-      _ghostAnchor = null;
-    }
-    // Go fullscreen and let Flutter lay the panel out. A fixed-size window
-    // inherits the bubble's position, so a bubble parked near the top edge
-    // pushed the panel off-screen; centering inside a fullscreen window is
-    // immune to that, and the surrounding scrim becomes the tap-outside
-    // dismiss target.
-    final screen = _screenDp();
-    // Resize *then* move: resizing re-anchors the window against its
-    // gravity, so moving first leaves a fullscreen window still hanging off
-    // wherever the bubble was parked (panel ends up half off-screen when the
-    // bubble is near the bottom).
-    await FlutterOverlayWindow.resizeOverlay(screen.w, screen.h, false);
-    await FlutterOverlayWindow.moveOverlay(const OverlayPosition(0, 0));
-    await FlutterOverlayWindow.updateFlag(OverlayFlag.focusPointer);
-    final text = await _grabClipboard();
-    _log('grab → ${text == null ? '<empty>' : '${text.length} chars'}');
-    state = state.copyWith(
-      panel: PanelState.intercept,
-      grabbedText: text ?? '',
-      grabFailed: text == null,
-      grabSession: state.grabSession + 1,
-    );
-    touch();
-  }
+  Future<void> tapGhost() => _serialize(() async {
+        // Re-checked inside the queue: by the time a tap that arrived
+        // mid-collapse gets its turn, the state may have moved on.
+        if (state.panel != PanelState.ghost || state.transitioning) return;
+        try {
+          _ghostAnchor = await FlutterOverlayWindow.getOverlayPosition();
+        } catch (_) {
+          _ghostAnchor = null;
+        }
+
+        // Take focus while the window is still bubble-sized so the clipboard
+        // read is legal — the bubble stays put and visible for the duration
+        // instead of jumping to screen centre inside a fullscreen window.
+        await FlutterOverlayWindow.updateFlag(OverlayFlag.focusPointer);
+        final text = await _grabClipboard();
+        _log('grab → ${text == null ? '<empty>' : '${text.length} chars'}');
+
+        // Only now go fullscreen and let Flutter lay the panel out. A
+        // fixed-size window inherits the bubble's position, so a bubble
+        // parked near an edge pushed the panel off-screen; centring inside a
+        // fullscreen window is immune to that, and the surrounding scrim
+        // becomes the tap-outside dismiss target.
+        //
+        // Resize *then* move: resizing re-anchors the window against its
+        // gravity, so moving first leaves a fullscreen window still hanging
+        // off wherever the bubble was parked.
+        final screen = _screenDp();
+        state = state.copyWith(transitioning: true);
+        await FlutterOverlayWindow.resizeOverlay(screen.w, screen.h, false);
+        await FlutterOverlayWindow.moveOverlay(const OverlayPosition(0, 0));
+
+        state = state.copyWith(
+          panel: PanelState.intercept,
+          grabbedText: text ?? '',
+          grabFailed: text == null,
+          grabSession: state.grabSession + 1,
+          transitioning: false,
+        );
+        touch();
+      });
 
   /// updateFlag returns before the window manager has actually granted
   /// focus; poll with a deadline instead of trusting one delay. Null from
@@ -206,25 +246,30 @@ class OverlayController extends Notifier<OverlayUiState> {
     _log('read aloud: ${prepared.chunks.length} chunks, '
         '~${prepared.estimate.inSeconds}s, startAt=$startAt');
 
-    state = state.copyWith(
-      panel: PanelState.dashboard,
-      chunkIndex: startAt,
-      chunkCount: prepared.chunks.length,
-    );
     _cancelIdle();
-    // Content swaps out, then the window shrinks under it (M7 sequencing).
-    await Future.delayed(const Duration(milliseconds: 180));
-    await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
-    await FlutterOverlayWindow.resizeOverlay(
-      OverlayWindows.dashboard.w,
-      OverlayWindows.dashboard.h,
-      false,
-    );
-    // The intercept left the window parked at the origin, which puts the bar
-    // under the status bar. Put it back near where the bubble was — that's
-    // where the user is already looking.
-    final anchor = _ghostAnchor;
-    if (anchor != null) await FlutterOverlayWindow.moveOverlay(anchor);
+    await _serialize(() async {
+      // Panel fades out first (M7 sequencing), then the window shrinks
+      // under cover of an empty frame, then the bar appears in place.
+      state = state.copyWith(transitioning: true);
+      await Future.delayed(const Duration(milliseconds: 180));
+      await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
+      await FlutterOverlayWindow.resizeOverlay(
+        OverlayWindows.dashboard.w,
+        OverlayWindows.dashboard.h,
+        false,
+      );
+      // The intercept left the window at the origin, which puts the bar
+      // under the status bar. Put it back near where the bubble was —
+      // that's where the user is already looking.
+      final anchor = _ghostAnchor;
+      if (anchor != null) await FlutterOverlayWindow.moveOverlay(anchor);
+      state = state.copyWith(
+        panel: PanelState.dashboard,
+        chunkIndex: startAt,
+        chunkCount: prepared.chunks.length,
+        transitioning: false,
+      );
+    });
     unawaited(tts.play(prepared.chunks, startAt: startAt));
   }
 
@@ -254,24 +299,32 @@ class OverlayController extends Notifier<OverlayUiState> {
     await collapseToGhost(dimmed: true);
   }
 
-  Future<void> collapseToGhost({bool dimmed = false}) async {
-    if (state.panel == PanelState.ghost) return;
-    _cancelIdle();
-    state = state.copyWith(panel: PanelState.ghost, ghostStartsDimmed: dimmed);
-    await Future.delayed(const Duration(milliseconds: 180));
-    await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
-    await FlutterOverlayWindow.resizeOverlay(
-      OverlayWindows.ghost.w,
-      OverlayWindows.ghost.h,
-      true,
-    );
-    // Put the bubble back where the user left it.
-    final anchor = _ghostAnchor;
-    if (anchor != null) {
-      await FlutterOverlayWindow.moveOverlay(anchor);
-      _ghostAnchor = null;
-    }
-  }
+  Future<void> collapseToGhost({bool dimmed = false}) => _serialize(() async {
+        if (state.panel == PanelState.ghost) return;
+        _cancelIdle();
+        // Fade the current content out, shrink the window while nothing is
+        // drawn, then reveal the bubble already at its anchor. Flipping the
+        // state first would render the bubble centred in the still-fullscreen
+        // window for a beat, then snap it across the screen.
+        state = state.copyWith(transitioning: true);
+        await Future.delayed(const Duration(milliseconds: 180));
+        await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
+        await FlutterOverlayWindow.resizeOverlay(
+          OverlayWindows.ghost.w,
+          OverlayWindows.ghost.h,
+          true,
+        );
+        final anchor = _ghostAnchor;
+        if (anchor != null) {
+          await FlutterOverlayWindow.moveOverlay(anchor);
+          _ghostAnchor = null;
+        }
+        state = state.copyWith(
+          panel: PanelState.ghost,
+          ghostStartsDimmed: dimmed,
+          transitioning: false,
+        );
+      });
 
   Future<void> installVoiceData() async {
     await tts.installVoiceData();

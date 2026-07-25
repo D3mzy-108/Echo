@@ -51,13 +51,20 @@ class OverlayRoot extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ui = ref.watch(overlayControllerProvider);
-    final child = switch (ui.panel) {
-      PanelState.ghost => const GhostBubble(key: ValueKey('ghost')),
-      PanelState.intercept => InterceptPanel(
-          key: ValueKey('intercept-${ui.grabSession}'),
-        ),
-      PanelState.dashboard => const DashboardBar(key: ValueKey('dashboard')),
-    };
+    // Draw nothing while the window is being resized/moved: a widget laid
+    // out against the old window size lands in the wrong place, which shows
+    // up as content flashing at screen centre or half off an edge.
+    final child = ui.transitioning
+        ? const SizedBox.shrink(key: ValueKey('transition'))
+        : switch (ui.panel) {
+            PanelState.ghost => const GhostBubble(key: ValueKey('ghost')),
+            PanelState.intercept => InterceptPanel(
+                key: ValueKey('intercept-${ui.grabSession}'),
+              ),
+            PanelState.dashboard => const DashboardBar(
+                key: ValueKey('dashboard'),
+              ),
+          };
     return Material(
       type: MaterialType.transparency,
       child: AnimatedSwitcher(
