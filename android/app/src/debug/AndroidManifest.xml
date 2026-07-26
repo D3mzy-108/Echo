@@ -4,4 +4,9 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Debug only: lets a debug build fetch voice models from a plain-HTTP
+         local server (see ECHO_MODEL_BASE). Release builds stay HTTPS-only. -->
+    <application android:usesCleartextTraffic="true"
+        tools:replace="android:usesCleartextTraffic"
+        xmlns:tools="http://schemas.android.com/tools" />
 </manifest>

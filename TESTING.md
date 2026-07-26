@@ -74,11 +74,23 @@ Neural voices (**HD build only** — `--flavor hd --dart-define=ECHO_HD=true`):
 
 - [ ] Tap a voice → ~64MB download with a live progress bar → "Unpacking"
       → becomes selected and previews automatically.
-      *Completely unverified: the emulator had no DNS, so download,
-      extraction, synthesis and playback have never actually run. Treat
-      this whole block as first-run territory.*
+      *Verified on the emulator against a local model server (the emulator
+      had no internet of its own): download, native extraction, sherpa
+      load, synthesis and playback all ran, in both the launcher and the
+      overlay engine. Not yet verified against the real GitHub URL over a
+      real mobile connection.*
 - [ ] Watch memory during unpacking. It streams natively rather than
       buffering, but this is the step most likely to fail on a 2GB phone.
+- [ ] **Measure the speed.** On the x86 emulator with a debug build,
+      synthesis ran at roughly 0.6× real time — each sentence took longer
+      to generate than to speak, so pipelining could not fully hide it and
+      there were gaps between sentences. A release build on real arm64
+      hardware should be substantially faster, but if your phone is also
+      slower than real time, the neural voice is not usable for long
+      messages and the device voices are the better choice.
+- [ ] First-sentence delay: the model takes a moment to load on the first
+      read after the overlay starts (~3.5s on the emulator). Subsequent
+      reads reuse the loaded model.
 - [ ] Compare it against the best device voice on the same message. Is the
       quality difference worth 64MB and the battery to you?
 - [ ] Time the gap before the first sentence, and listen for gaps *between*

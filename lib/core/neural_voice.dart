@@ -25,8 +25,14 @@ class NeuralVoice {
   final String accent;
   final int downloadBytes;
 
-  static const _releaseBase =
-      'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models';
+  /// Overridable so a mirror (or a local server, when testing) can be used
+  /// without touching this file:
+  /// `--dart-define=ECHO_MODEL_BASE=http://127.0.0.1:8770`
+  static const _releaseBase = String.fromEnvironment(
+    'ECHO_MODEL_BASE',
+    defaultValue:
+        'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models',
+  );
 
   String get url => '$_releaseBase/$id.tar.bz2';
 
