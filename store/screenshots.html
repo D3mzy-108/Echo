@@ -1,0 +1,174 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin:0; padding:0; width:1920px; height:1080px; overflow:hidden;
+    font-family:"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+
+  .slide { display:none; }
+  .slide:target {
+    display:flex; align-items:center;
+    width:1920px; height:1080px;
+    background:linear-gradient(135deg,#9BA3FB 0%,#6B70F0 55%,#5E63EF 100%);
+    position:relative; box-sizing:border-box; padding:0 130px;
+  }
+  .sheen { position:absolute; inset:0;
+    background:radial-gradient(circle at 20% 15%, rgba(255,255,255,.15) 0%, rgba(255,255,255,0) 60%); }
+
+  .copy { flex:1; position:relative; z-index:2; padding-right:70px; }
+  .headline { color:#fff; font-size:76px; font-weight:600; line-height:1.12;
+    letter-spacing:-1.5px; margin:0; max-width:640px; }
+  .sub { color:rgba(255,255,255,.86); font-size:32px; font-weight:400;
+    line-height:1.45; margin:30px 0 0; max-width:560px; }
+
+  /* ---- phone ---- */
+  .phone { position:relative; z-index:2; width:452px; height:920px; flex-shrink:0;
+    background:#0F172A; border-radius:52px; padding:13px;
+    box-shadow:0 40px 90px rgba(15,23,42,.34); box-sizing:border-box; }
+  .screen { position:relative; width:100%; height:100%; border-radius:40px;
+    background:#EEF1F6; overflow:hidden; }
+
+  /* neutral, unbranded chat behind the overlay */
+  .chatbar { height:74px; background:#fff; display:flex; align-items:center;
+    padding:0 18px; gap:12px; border-bottom:1px solid #E8EDF3; }
+  .ava { width:40px; height:40px; border-radius:50%; background:#CBD5E1; }
+  .who { font-size:17px; font-weight:600; color:#1E293B; }
+  /* Messages sit against the bottom, the way a real thread does. */
+  .msgs { padding:18px 16px 26px; display:flex; flex-direction:column; gap:12px;
+    height:calc(100% - 74px); justify-content:flex-end; box-sizing:border-box; }
+  .b { max-width:76%; padding:13px 16px; font-size:15.5px; line-height:1.45;
+    border-radius:18px; }
+  .in  { background:#fff; color:#334155; border-bottom-left-radius:6px; align-self:flex-start; }
+  .out { background:#DDE1FD; color:#312E81; border-bottom-right-radius:6px; align-self:flex-end; }
+
+  /* ---- echo bubble ---- */
+  .bubble { position:absolute; right:16px; top:360px; width:74px; height:74px;
+    border-radius:50%; background:#fff; box-shadow:0 10px 26px rgba(30,41,59,.2);
+    display:flex; align-items:center; justify-content:center; }
+
+  /* ---- intercept panel ---- */
+  .scrim { position:absolute; inset:0; background:rgba(15,23,42,.10); }
+  .panel { position:absolute; left:22px; right:22px; top:150px;
+    background:#fff; border-radius:30px; padding:22px;
+    box-shadow:0 26px 60px rgba(30,41,59,.26); box-sizing:border-box; }
+  .grab { width:38px; height:4px; border-radius:2px; background:#E8EDF3; margin:0 auto 16px; }
+  .field { background:#F5F8FC; border-radius:16px; padding:15px; height:286px;
+    font-size:15px; line-height:1.5; color:#1E293B; box-sizing:border-box; overflow:hidden; }
+  .meta { font-size:13px; color:#64748B; margin:16px 2px 0; }
+  .row { display:flex; align-items:center; margin-top:18px; }
+  .clear { font-size:15px; color:#64748B; font-weight:500; }
+  .play { margin-left:auto; background:#818CF8; color:#fff; font-size:15px; font-weight:600;
+    padding:13px 26px; border-radius:999px; }
+
+  /* ---- dashboard bar ---- */
+  .dash { position:absolute; left:26px; right:26px; top:214px; background:#fff;
+    border-radius:24px; padding:14px 20px; box-shadow:0 18px 40px rgba(30,41,59,.22);
+    box-sizing:border-box; }
+  .dashtop { display:flex; align-items:center; }
+  .count { font-size:14px; color:#64748B; }
+  .ctl { width:38px; height:38px; border-radius:50%; background:#F5F8FC;
+    display:flex; align-items:center; justify-content:center; margin-left:9px; }
+  .track { height:3px; border-radius:2px; background:#EEF1F6; margin-top:11px; overflow:hidden; }
+  .fill { height:100%; width:42%; background:#818CF8; border-radius:2px; }
+</style>
+</head>
+<body>
+
+<!-- 1 ................................................................. -->
+<section class="slide" id="s1">
+  <div class="sheen"></div>
+  <div class="copy">
+    <p class="headline">Long message?<br>Just tap.</p>
+    <p class="sub">Copy any message, tap the bubble, and Echo reads it to you.</p>
+  </div>
+  <div class="phone"><div class="screen">
+    <div class="chatbar"><div class="ava"></div><div class="who">Group chat</div></div>
+    <div class="msgs">
+      <div class="b in">Morning everyone 👋</div>
+      <div class="b out">morning!</div>
+      <div class="b in">Okay so I need to explain what happened yesterday because the
+        group thread got confusing and I want everyone on the same page before the
+        meeting later. It started when the venue called to say the booking had been
+        moved, which meant the whole schedule had to shift…</div>
+      <div class="b in">…and that's before the catering issue.</div>
+    </div>
+    <div class="bubble">
+      <svg width="42" height="42" viewBox="0 0 1024 1024"><g fill="#6B70F0">
+        <rect x="198" y="402" width="76" height="220" rx="38" opacity=".45"/>
+        <rect x="336" y="322" width="76" height="380" rx="38" opacity=".78"/>
+        <rect x="474" y="242" width="76" height="540" rx="38"/>
+        <rect x="612" y="322" width="76" height="380" rx="38" opacity=".78"/>
+        <rect x="750" y="402" width="76" height="220" rx="38" opacity=".45"/>
+      </g></svg>
+    </div>
+  </div></div>
+</section>
+
+<!-- 2 ................................................................. -->
+<section class="slide" id="s2">
+  <div class="sheen"></div>
+  <div class="copy">
+    <p class="headline">See it before<br>you hear it.</p>
+    <p class="sub">Check the text, trim what you don't need, then press play. You always know how long it will take.</p>
+  </div>
+  <div class="phone"><div class="screen">
+    <div class="chatbar"><div class="ava"></div><div class="who">Group chat</div></div>
+    <div class="msgs">
+      <div class="b in">Morning everyone 👋</div>
+      <div class="b out">morning!</div>
+      <div class="b in">Okay so I need to explain what happened yesterday because the
+        group thread got confusing and I want everyone on the same page before the
+        meeting later.</div>
+      <div class="b in">…and that's before the catering issue.</div>
+      <div class="b out">one sec, having it read out</div>
+    </div>
+    <div class="scrim"></div>
+    <div class="panel">
+      <div class="grab"></div>
+      <div class="field">Okay so I need to explain what happened yesterday because the
+        group thread got confusing and I want everyone on the same page before the
+        meeting later. It started when the venue called to say the booking had been
+        moved, which meant the whole schedule had to shift.</div>
+      <p class="meta">284 characters · about 2 min</p>
+      <div class="row"><span class="clear">Clear</span><span class="play">Read aloud</span></div>
+    </div>
+  </div></div>
+</section>
+
+<!-- 3 ................................................................. -->
+<section class="slide" id="s3">
+  <div class="sheen"></div>
+  <div class="copy">
+    <p class="headline">Keep scrolling<br>while it reads.</p>
+    <p class="sub">Playback shrinks to a slim bar, so the chat underneath stays completely usable.</p>
+  </div>
+  <div class="phone"><div class="screen">
+    <div class="chatbar"><div class="ava"></div><div class="who">Group chat</div></div>
+    <div class="msgs">
+      <div class="b in">Morning everyone 👋</div>
+      <div class="b out">morning!</div>
+      <div class="b in">Okay so I need to explain what happened yesterday because the
+        group thread got confusing and I want everyone on the same page before the
+        meeting later.</div>
+      <div class="b out">listening now 🎧</div>
+      <div class="b in">…and that's before the catering issue.</div>
+      <div class="b out">ah that explains it</div>
+    </div>
+    <div class="dash">
+      <div class="dashtop">
+        <span class="count">3 of 7</span>
+        <div style="margin-left:auto; display:flex;">
+          <div class="ctl"><svg width="16" height="16" viewBox="0 0 24 24" fill="#818CF8">
+            <rect x="6" y="5" width="4" height="14" rx="1.6"/><rect x="14" y="5" width="4" height="14" rx="1.6"/></svg></div>
+          <div class="ctl"><svg width="14" height="14" viewBox="0 0 24 24" fill="#818CF8">
+            <rect x="5" y="5" width="14" height="14" rx="2.4"/></svg></div>
+        </div>
+      </div>
+      <div class="track"><div class="fill"></div></div>
+    </div>
+  </div></div>
+</section>
+
+</body>
+</html>
