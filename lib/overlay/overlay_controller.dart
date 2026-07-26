@@ -20,7 +20,11 @@ enum PanelState { ghost, intercept, dashboard }
 class OverlayWindows {
   OverlayWindows._();
 
+  /// Awake bubble, and the shrunken one it settles into when idle. The
+  /// window shrinks with the widget rather than just fading it: a window
+  /// larger than what is drawn still swallows taps meant for WhatsApp.
   static const ghost = (w: 96, h: 96);
+  static const ghostCompact = (w: 60, h: 60);
   static const dashboard = (w: 320, h: 96);
 
   /// Max size of the intercept panel widget inside the fullscreen window.
@@ -36,7 +40,7 @@ class OverlayUiState {
     this.grabbedText = '',
     this.grabFailed = false,
     this.grabSession = 0,
-    this.ghostStartsDimmed = false,
+    this.ghostCompact = false,
     this.transitioning = false,
   });
 
@@ -51,9 +55,10 @@ class OverlayUiState {
   final bool grabFailed;
   final int grabSession;
 
-  /// After a deliberate dismiss the bubble should return already faded —
-  /// waiting out the 5s fade would read as "it didn't take".
-  final bool ghostStartsDimmed;
+  /// The bubble's resting state: small and faded. Set after the idle
+  /// timeout, and immediately after a deliberate dismiss — waiting out the
+  /// fade there would read as "it didn't take".
+  final bool ghostCompact;
 
   /// True while the window is being resized/moved between states. Nothing
   /// is drawn during that gap: a widget rendered against a window that is
@@ -68,7 +73,7 @@ class OverlayUiState {
     String? grabbedText,
     bool? grabFailed,
     int? grabSession,
-    bool? ghostStartsDimmed,
+    bool? ghostCompact,
     bool? transitioning,
   }) {
     return OverlayUiState(
@@ -79,7 +84,7 @@ class OverlayUiState {
       grabbedText: grabbedText ?? this.grabbedText,
       grabFailed: grabFailed ?? this.grabFailed,
       grabSession: grabSession ?? this.grabSession,
-      ghostStartsDimmed: ghostStartsDimmed ?? this.ghostStartsDimmed,
+      ghostCompact: ghostCompact ?? this.ghostCompact,
       transitioning: transitioning ?? this.transitioning,
     );
   }
@@ -106,8 +111,17 @@ class OverlayController extends Notifier<OverlayUiState> {
       onCursor: _persistCursor,
     );
     unawaited(_initTts());
+    // The launcher pings us once the overlay is actually on screen. This
+    // engine is pre-warmed at app launch, long before that, so it is the
+    // only reliable moment to start the settle countdown — otherwise the
+    // bubble is already shrunken the instant it appears.
+    FlutterOverlayWindow.overlayListener.listen((event) {
+      if (event == _shownPing) wakeGhost();
+    });
     return const OverlayUiState();
   }
+
+  static const _shownPing = 'echo.shown';
 
   Future<void> _initTts() => tts.init();
 
@@ -295,6 +309,49 @@ class OverlayController extends Notifier<OverlayUiState> {
     await collapseToGhost(dimmed: true);
   }
 
+  /// Shrinks the bubble to its resting size, or wakes it back up. The
+  /// window follows the widget so the touch target matches what is drawn.
+  ///
+  /// Returns false when the window could not be resized — the plugin
+  /// pre-warms this engine at app launch, so the very first idle timer can
+  /// fire before the overlay service exists and `resizeOverlay` has no
+  /// handler yet. The caller re-arms and tries again rather than leaving a
+  /// shrunken widget inside a full-size window.
+  Future<bool> setGhostCompact(bool compact) async {
+    var applied = false;
+    await _serialize(() async {
+      if (state.panel != PanelState.ghost) return;
+      if (state.ghostCompact == compact) {
+        applied = true;
+        return;
+      }
+
+      final size =
+          compact ? OverlayWindows.ghostCompact : OverlayWindows.ghost;
+      if (compact) {
+        // Let the widget animate down before the window closes in on it,
+        // otherwise the bubble is clipped mid-animation.
+        state = state.copyWith(ghostCompact: true);
+        await Future.delayed(const Duration(milliseconds: 220));
+        if (state.panel != PanelState.ghost || !state.ghostCompact) return;
+        try {
+          await FlutterOverlayWindow.resizeOverlay(size.w, size.h, true);
+          applied = true;
+        } catch (_) {
+          state = state.copyWith(ghostCompact: false); // put it back
+        }
+      } else {
+        // Growing: make room first, then let the widget fill it.
+        try {
+          await FlutterOverlayWindow.resizeOverlay(size.w, size.h, true);
+          applied = true;
+        } catch (_) {}
+        state = state.copyWith(ghostCompact: false);
+      }
+    });
+    return applied;
+  }
+
   Future<void> collapseToGhost({bool dimmed = false}) => _serialize(() async {
         if (state.panel == PanelState.ghost) return;
         _cancelIdle();
@@ -305,11 +362,11 @@ class OverlayController extends Notifier<OverlayUiState> {
         state = state.copyWith(transitioning: true);
         await Future.delayed(const Duration(milliseconds: 180));
         await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
-        await FlutterOverlayWindow.resizeOverlay(
-          OverlayWindows.ghost.w,
-          OverlayWindows.ghost.h,
-          true,
-        );
+        // A dismissed bubble returns already at rest, so size the window to
+        // match rather than shrinking it a beat later.
+        final size =
+            dimmed ? OverlayWindows.ghostCompact : OverlayWindows.ghost;
+        await FlutterOverlayWindow.resizeOverlay(size.w, size.h, true);
         final anchor = _ghostAnchor;
         if (anchor != null) {
           await FlutterOverlayWindow.moveOverlay(anchor);
@@ -317,7 +374,7 @@ class OverlayController extends Notifier<OverlayUiState> {
         }
         state = state.copyWith(
           panel: PanelState.ghost,
-          ghostStartsDimmed: dimmed,
+          ghostCompact: dimmed,
           transitioning: false,
         );
       });
@@ -327,6 +384,26 @@ class OverlayController extends Notifier<OverlayUiState> {
   }
 
   // ── Idle handling ───────────────────────────────────────────────────────
+
+  Timer? _ghostIdle;
+
+  /// Brings the bubble back to full size and restarts the settle
+  /// countdown. Called on touch, and when the overlay is first shown.
+  void wakeGhost() {
+    unawaited(setGhostCompact(false));
+    _ghostIdle?.cancel();
+    _ghostIdle = Timer(const Duration(seconds: 5), () async {
+      final ok = await setGhostCompact(true);
+      // Before the overlay service is up, resizeOverlay has no handler.
+      // Keep trying so the bubble still settles once it is really visible.
+      if (!ok) wakeGhost();
+    });
+  }
+
+  void cancelGhostIdle() {
+    _ghostIdle?.cancel();
+    _ghostIdle = null;
+  }
 
   /// Call on every interaction inside the intercept panel.
   void touch() {

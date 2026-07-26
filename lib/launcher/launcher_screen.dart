@@ -80,13 +80,20 @@ class _LauncherScreenState extends State<LauncherScreen>
   }
 
   Future<void> _start() async {
+    // showOverlay takes raw pixels while resizeOverlay takes dp and
+    // converts (flutter_overlay_window 0.5.0 is inconsistent here). Passing
+    // dp to both made the bubble start small and then jump to 2.4x that
+    // size the first time anything resized it, permanently. Convert here so
+    // the initial window matches every later resize. Read before the await
+    // so no BuildContext is used across the gap.
+    final px = MediaQuery.devicePixelRatioOf(context);
     // The plugin hosts the overlay in a foreground service; on Android 13+
     // its persistent notification needs POST_NOTIFICATIONS or the service
     // may be blocked from starting.
     await Permission.notification.request();
     await FlutterOverlayWindow.showOverlay(
-      height: OverlayWindows.ghost.h,
-      width: OverlayWindows.ghost.w, // dp — the plugin converts to px
+      height: (OverlayWindows.ghost.h * px).round(),
+      width: (OverlayWindows.ghost.w * px).round(),
       alignment: OverlayAlignment.centerRight,
       flag: OverlayFlag.defaultFlag, // taps outside pass through to WhatsApp
       enableDrag: true,
@@ -99,6 +106,11 @@ class _LauncherScreenState extends State<LauncherScreen>
     // first isActive() can race false; settle the UI a beat later.
     await Future.delayed(const Duration(milliseconds: 800));
     await _refresh();
+    // Tell the overlay it is now actually on screen so it starts its
+    // settle countdown from here rather than from engine pre-warm.
+    try {
+      await FlutterOverlayWindow.shareData('echo.shown');
+    } catch (_) {}
   }
 
   Future<void> _stop() async {

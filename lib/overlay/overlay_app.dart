@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -95,62 +93,53 @@ class GhostBubble extends ConsumerStatefulWidget {
 }
 
 class _GhostBubbleState extends ConsumerState<GhostBubble> {
-  bool _dimmed = false;
-  Timer? _fade;
+  /// Awake, then at rest. The window is resized to match by the controller,
+  /// so these must stay in step with OverlayWindows.ghost/ghostCompact.
+  static const _awakeDiameter = 64.0;
+  static const _restingDiameter = 40.0;
 
   @override
   void initState() {
     super.initState();
-    // A dismissed bubble comes back already faded; a fresh one fades after
-    // the idle beat.
-    _dimmed = ref.read(overlayControllerProvider).ghostStartsDimmed;
-    if (!_dimmed) _armFade();
+    // A dismissed bubble comes back already at rest. Otherwise start the
+    // settle countdown — the controller owns the timer because it also has
+    // to start it when the overlay is first shown, which this widget (built
+    // in a pre-warmed engine) never sees.
+    if (!ref.read(overlayControllerProvider).ghostCompact) {
+      ref.read(overlayControllerProvider.notifier).wakeGhost();
+    }
   }
 
-  @override
-  void dispose() {
-    _fade?.cancel();
-    super.dispose();
-  }
-
-  /// Re-armable, unlike the previous fire-once Future.delayed: waking the
-  /// bubble has to schedule the next fade or it stays bright forever.
-  void _armFade() {
-    _fade?.cancel();
-    _fade = Timer(const Duration(seconds: 5), () {
-      if (mounted) setState(() => _dimmed = true);
-    });
-  }
-
-  void _wake() {
-    setState(() => _dimmed = false);
-    _armFade();
-  }
+  void _wake() => ref.read(overlayControllerProvider.notifier).wakeGhost();
 
   @override
   Widget build(BuildContext context) {
+    final compact = ref.watch(overlayControllerProvider).ghostCompact;
+    final diameter = compact ? _restingDiameter : _awakeDiameter;
     return Center(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => _wake(),
-        onTapCancel: _armFade, // drag start counts as a cancel
+        onTapCancel: _wake, // a drag also counts as interaction
         onTap: () => ref.read(overlayControllerProvider.notifier).tapGhost(),
         child: AnimatedOpacity(
-          opacity: _dimmed ? 0.4 : 1.0,
+          opacity: compact ? 0.4 : 1.0,
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
-          child: Container(
-            width: 64,
-            height: 64,
+          child: AnimatedContainer(
+            width: diameter,
+            height: diameter,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
             decoration: const BoxDecoration(
               color: EchoTokens.surface,
               shape: BoxShape.circle,
               boxShadow: EchoTokens.shadow,
             ),
-            child: const Icon(
+            child: Icon(
               Icons.graphic_eq,
               color: EchoTokens.accent,
-              size: 28,
+              size: compact ? 18 : 28,
             ),
           ),
         ),
