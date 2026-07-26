@@ -57,6 +57,43 @@ both are tester-facing.
       Distribution still trips Restricted Settings, the onboarding screen
       needs this text too.
 
+## B3. Voices
+
+Device voices (both flavours):
+
+- [ ] Voice page lists your phone's voices grouped by locale. Preview each
+      and pick the best — the default Android picks is often not it.
+- [ ] Try the voices badged **"needs internet"**: those are Google's neural
+      network voices, free and much more natural than the local ones. If
+      one of these is good enough, the HD build may be unnecessary.
+- [ ] Selection survives an app restart, and the overlay actually uses it
+      (`adb logcat | grep "ECHO voice="` prints the chosen voice).
+- [ ] Speed slider changes playback rate.
+
+Neural voices (**HD build only** — `--flavor hd --dart-define=ECHO_HD=true`):
+
+- [ ] Tap a voice → ~64MB download with a live progress bar → "Unpacking"
+      → becomes selected and previews automatically.
+      *Completely unverified: the emulator had no DNS, so download,
+      extraction, synthesis and playback have never actually run. Treat
+      this whole block as first-run territory.*
+- [ ] Watch memory during unpacking. It streams natively rather than
+      buffering, but this is the step most likely to fail on a 2GB phone.
+- [ ] Compare it against the best device voice on the same message. Is the
+      quality difference worth 64MB and the battery to you?
+- [ ] Time the gap before the first sentence, and listen for gaps *between*
+      sentences — synthesis is pipelined against playback, so mid-message
+      gaps mean the phone can't generate faster than it speaks.
+- [ ] Pause / resume / stop behave the same as with a device voice.
+- [ ] Music ducks while a neural voice reads (separate code path from the
+      system engine's ducking).
+- [ ] Turn off wifi and mobile data → a neural voice still works; a
+      "needs internet" device voice does not.
+- [ ] Delete a voice (trash icon) → falls back to a device voice, and the
+      storage is actually reclaimed.
+- [ ] Kill the app mid-download → no half-installed voice is left claiming
+      to be usable.
+
 ## C. Overlay behaviour under real use
 
 ### C1. Panel placement and dismissal (reworked — verify on device)
