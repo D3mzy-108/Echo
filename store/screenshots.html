@@ -10,22 +10,30 @@
   .slide:target {
     display:flex; align-items:center;
     width:1920px; height:1080px;
-    background:linear-gradient(135deg,#9BA3FB 0%,#6B70F0 55%,#5E63EF 100%);
+    background:linear-gradient(135deg,#FFFFFF 0%,#FAFBFD 40%,#EFF2F7 100%);
     position:relative; box-sizing:border-box; padding:0 130px;
   }
+  /* Faintest warm lift at the top-left so the flat white has some depth. */
   .sheen { position:absolute; inset:0;
-    background:radial-gradient(circle at 20% 15%, rgba(255,255,255,.15) 0%, rgba(255,255,255,0) 60%); }
+    background:radial-gradient(circle at 18% 12%, rgba(255,255,255,.9) 0%, rgba(255,255,255,0) 55%); }
 
   .copy { flex:1; position:relative; z-index:2; padding-right:70px; }
-  .headline { color:#fff; font-size:76px; font-weight:600; line-height:1.12;
+  .headline { color:#0B1220; font-size:76px; font-weight:600; line-height:1.12;
     letter-spacing:-1.5px; margin:0; max-width:640px; }
-  .sub { color:rgba(255,255,255,.86); font-size:32px; font-weight:400;
+  .sub { color:#4A5568; font-size:32px; font-weight:400;
     line-height:1.45; margin:30px 0 0; max-width:560px; }
 
   /* ---- phone ---- */
+  /* Layered shadow: a wide soft pool for lift plus tighter ones for
+     contact, so the device reads as floating above the page. */
   .phone { position:relative; z-index:2; width:452px; height:920px; flex-shrink:0;
     background:#0F172A; border-radius:52px; padding:13px;
-    box-shadow:0 40px 90px rgba(15,23,42,.34); box-sizing:border-box; }
+    box-shadow:
+      0 100px 170px rgba(15,23,42,.30),
+      0 52px 88px rgba(15,23,42,.20),
+      0 22px 38px rgba(15,23,42,.14),
+      0 6px 12px rgba(15,23,42,.10);
+    box-sizing:border-box; }
   .screen { position:relative; width:100%; height:100%; border-radius:40px;
     background:#EEF1F6; overflow:hidden; }
 
@@ -43,8 +51,9 @@
   .out { background:#DDE1FD; color:#312E81; border-bottom-right-radius:6px; align-self:flex-end; }
 
   /* ---- echo bubble ---- */
-  .bubble { position:absolute; right:16px; top:360px; width:74px; height:74px;
-    border-radius:50%; background:#fff; box-shadow:0 10px 26px rgba(30,41,59,.2);
+  /* Sits beside the message it is about, not adrift above the thread. */
+  .bubble { position:absolute; right:16px; top:534px; width:74px; height:74px;
+    border-radius:50%; background:#fff; box-shadow:0 14px 30px rgba(30,41,59,.24);
     display:flex; align-items:center; justify-content:center; }
 
   /* ---- intercept panel ---- */
@@ -87,6 +96,11 @@
     <div class="msgs">
       <div class="b in">Morning everyone 👋</div>
       <div class="b out">morning!</div>
+      <div class="b in">did anyone hear back about the venue?</div>
+      <div class="b out">not yet</div>
+      <div class="b in">same here</div>
+      <div class="b in">are we still on for later?</div>
+      <div class="b out">think so</div>
       <div class="b in">Okay so I need to explain what happened yesterday because the
         group thread got confusing and I want everyone on the same page before the
         meeting later. It started when the venue called to say the booking had been
