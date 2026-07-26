@@ -2,7 +2,10 @@ import 'package:echo_native/echo_native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
+import '../core/build_flags.dart';
+import '../core/neural_voice.dart';
 import '../core/voice_settings.dart';
+import '../overlay/neural_tts.dart';
 
 /// Lets the user hear and choose a voice. Two sections: whatever Android
 /// already has (instant, free, quality varies enormously by device) and the
@@ -26,6 +29,12 @@ class _VoicePageState extends State<VoicePage> {
   bool _loading = true;
   String? _previewing;
 
+  final NeuralTts _neuralPreview = NeuralTts();
+  final Set<String> _installed = {};
+  String? _busyVoiceId;
+  InstallProgress? _progress;
+  String? _installError;
+
   static const _sample =
       'Hey, are we still meeting by six? I dropped the address in the group '
       'chat earlier.';
@@ -39,6 +48,8 @@ class _VoicePageState extends State<VoicePage> {
   @override
   void dispose() {
     _preview.stop();
+    _neuralPreview.stop();
+    _neuralPreview.dispose();
     super.dispose();
   }
 
@@ -49,13 +60,98 @@ class _VoicePageState extends State<VoicePage> {
     for (final v in voices) {
       grouped.putIfAbsent(v.locale.replaceAll('_', '-'), () => []).add(v);
     }
+    final installed = <String>{};
+    if (kNeuralVoicesAvailable) {
+      for (final v in kNeuralVoices) {
+        if (await NeuralVoiceStore.isInstalled(v)) installed.add(v.id);
+      }
+    }
     if (!mounted) return;
     setState(() {
       _settings = settings;
       _byLocale = grouped;
+      _installed
+        ..clear()
+        ..addAll(installed);
       _loading = false;
     });
   }
+
+  // ── Neural voices ───────────────────────────────────────────────────────
+
+  Future<void> _installNeural(NeuralVoice voice) async {
+    setState(() {
+      _busyVoiceId = voice.id;
+      _installError = null;
+      _progress = const InstallProgress(InstallStage.downloading, 0);
+    });
+    try {
+      await NeuralVoiceStore.install(
+        voice,
+        onProgress: (p) {
+          if (mounted) setState(() => _progress = p);
+        },
+      );
+      if (!mounted) return;
+      setState(() => _installed.add(voice.id));
+      await _selectNeural(voice);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _installError = '${voice.name}: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyVoiceId = null;
+          _progress = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _removeNeural(NeuralVoice voice) async {
+    await NeuralVoiceStore.remove(voice);
+    if (!mounted) return;
+    setState(() => _installed.remove(voice.id));
+    // Selecting it is no longer possible; fall back to the system voice.
+    if (_settings.neuralModelId == voice.id) {
+      final next = _settings.copyWith(kind: VoiceKind.system);
+      await next.save();
+      if (mounted) setState(() => _settings = next);
+    }
+  }
+
+  Future<void> _selectNeural(NeuralVoice voice) async {
+    final next = _settings.copyWith(
+      kind: VoiceKind.neural,
+      neuralModelId: voice.id,
+    );
+    await next.save();
+    if (!mounted) return;
+    setState(() => _settings = next);
+    await _previewNeural(voice);
+  }
+
+  Future<void> _previewNeural(NeuralVoice voice) async {
+    setState(() => _previewing = voice.id);
+    try {
+      await _preview.stop();
+      await _neuralPreview.stop();
+      if (await _neuralPreview.load(voice)) {
+        final pcm = _neuralPreview.synthesize(
+          _sample,
+          speed: (_settings.rate / 0.5).clamp(0.4, 2.0),
+        );
+        if (pcm != null) await _neuralPreview.play(pcm);
+      }
+    } catch (_) {
+      // Preview is best-effort.
+    }
+    if (mounted) setState(() => _previewing = null);
+  }
+
+  bool _isNeuralSelected(NeuralVoice v) =>
+      _settings.kind == VoiceKind.neural && _settings.neuralModelId == v.id;
 
   Future<List<SystemVoice>> _loadSystemVoices() async {
     try {
@@ -202,11 +298,11 @@ class _VoicePageState extends State<VoicePage> {
                 const SizedBox(height: 32),
                 _SectionHeader(
                   title: 'More natural',
-                  subtitle: 'Downloadable neural voices that sound closer to '
-                      'a person reading.',
+                  subtitle: 'Downloadable voices that sound closer to a '
+                      'person reading.',
                 ),
-                const SizedBox(height: 8),
-                const _NeuralPlaceholder(),
+                const SizedBox(height: 12),
+                ..._neuralSection(),
               ],
             ),
     );
@@ -243,6 +339,132 @@ class _VoicePageState extends State<VoicePage> {
         ],
       ),
     );
+  }
+
+  List<Widget> _neuralSection() {
+    if (!kNeuralVoicesAvailable) {
+      return const [
+        _Hint(
+          text: 'This build of Echo does not include the natural voices. '
+              'They need a separate download of the app (Echo HD) because '
+              'the speech engine adds about 25 MB to the install.',
+          actionLabel: '',
+          onAction: _noop,
+        ),
+      ];
+    }
+    return [
+      const _NeuralCaveat(),
+      if (_installError != null) ...[
+        Container(
+          padding: const EdgeInsets.all(14),
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF2F2),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Text(
+            "Couldn't install — ${_installError!}",
+            style: const TextStyle(fontSize: 12, color: Color(0xFF991B1B)),
+          ),
+        ),
+      ],
+      ...kNeuralVoices.map(_neuralTile),
+    ];
+  }
+
+  Widget _neuralTile(NeuralVoice v) {
+    final installed = _installed.contains(v.id);
+    final selected = _isNeuralSelected(v);
+    final busy = _busyVoiceId == v.id;
+    final previewing = _previewing == v.id;
+
+    final subtitle = busy
+        ? _progressLabel()
+        : installed
+            ? '${v.accent} · on this phone'
+            : '${v.accent} · ${v.downloadLabel}';
+
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 8),
+      color: selected ? const Color(0xFFEEF2FF) : const Color(0xFFF8FAFC),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: selected ? const Color(0xFF818CF8) : Colors.transparent,
+        ),
+      ),
+      child: Column(
+        children: [
+          ListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            onTap: busy
+                ? null
+                : installed
+                    ? () => _selectNeural(v)
+                    : () => _installNeural(v),
+            leading: previewing || busy
+                ? const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : installed
+                            ? Icons.play_circle_outline_rounded
+                            : Icons.download_rounded,
+                    color: selected
+                        ? const Color(0xFF818CF8)
+                        : const Color(0xFF94A3B8),
+                  ),
+            title: Text(v.name, style: const TextStyle(fontSize: 15)),
+            subtitle: Text(
+              subtitle,
+              style:
+                  const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            ),
+            trailing: installed && !busy
+                ? IconButton(
+                    tooltip: 'Remove download',
+                    icon: const Icon(Icons.delete_outline,
+                        size: 20, color: Color(0xFF94A3B8)),
+                    onPressed: () => _removeNeural(v),
+                  )
+                : null,
+          ),
+          if (busy && _progress?.fraction != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: _progress!.fraction,
+                  minHeight: 3,
+                  backgroundColor: const Color(0xFFE2E8F0),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _progressLabel() {
+    final p = _progress;
+    if (p == null) return 'Working…';
+    return switch (p.stage) {
+      InstallStage.downloading =>
+        'Downloading ${((p.fraction ?? 0) * 100).round()}%',
+      // No byte-level feedback from the native unpacker, so say what it is
+      // rather than showing a bar that does not move.
+      InstallStage.extracting => 'Unpacking — this takes a moment',
+      InstallStage.done => 'Ready',
+    };
   }
 
   /// [index] numbers the voices within their locale — Android's speaker
@@ -376,6 +598,8 @@ class _EmptyVoices extends StatelessWidget {
   }
 }
 
+void _noop() {}
+
 class _Hint extends StatelessWidget {
   const _Hint({
     required this.text,
@@ -402,28 +626,44 @@ class _Hint extends StatelessWidget {
             text,
             style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
           ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(onPressed: onAction, child: Text(actionLabel)),
-          ),
+          if (actionLabel.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(onPressed: onAction, child: Text(actionLabel)),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _NeuralPlaceholder extends StatelessWidget {
-  const _NeuralPlaceholder();
+/// Shown above the neural list. The user asked for the trade-off to be
+/// stated plainly rather than buried — these voices are better, and they
+/// cost real megabytes and real battery.
+class _NeuralCaveat extends StatelessWidget {
+  const _NeuralCaveat();
 
   @override
   Widget build(BuildContext context) {
-    return const _Hint(
-      text: 'Coming in the next build.',
-      actionLabel: '',
-      onAction: _noop,
+    return Container(
+      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: const Text(
+        'These run entirely on your phone, so they work offline and nothing '
+        'you read is ever sent anywhere. The trade-off: each voice is a '
+        'one-time download of about 64 MB, takes roughly 80 MB of storage, '
+        'and uses noticeably more battery. On a slower phone there may be a '
+        'short pause before the first sentence.\n\n'
+        'The device voices above are instant and free. Try both and keep '
+        'whichever you prefer.',
+        style: TextStyle(fontSize: 13, color: Color(0xFF475569), height: 1.45),
+      ),
     );
   }
-
-  static void _noop() {}
 }

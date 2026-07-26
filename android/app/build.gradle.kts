@@ -94,6 +94,12 @@ androidComponents {
     }
 }
 
+dependencies {
+    // Streaming tar.bz2 extraction for downloaded voice models. Scoped to
+    // the hd flavour so the standard build never carries it.
+    "hdImplementation"("org.apache.commons:commons-compress:1.27.1")
+}
+
 flutter {
     source = "../.."
 }

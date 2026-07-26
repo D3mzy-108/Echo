@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:echo_native/echo_native.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
+import '../core/build_flags.dart';
+import '../core/neural_voice.dart';
 import '../core/text_pipeline.dart';
 import '../core/voice_settings.dart';
+import 'neural_tts.dart';
 
 enum PlayState { idle, playing, paused, noVoice }
 
@@ -25,6 +29,13 @@ class TtsController {
   final void Function(int chunkIndex)? onCursor;
 
   final FlutterTts _tts = FlutterTts();
+  final NeuralTts _neural = NeuralTts();
+
+  /// True once a neural voice is selected *and* loaded. Falls back to false
+  /// on any load failure so a broken model degrades to the system voice
+  /// rather than to silence.
+  bool _useNeural = false;
+  double _neuralSpeed = 1.0;
 
   PlayState _state = PlayState.idle;
   List<String> _chunks = const [];
@@ -82,6 +93,29 @@ class TtsController {
   /// (and `fresh` is what defeats this engine's own prefs cache).
   Future<void> applySettings() async {
     final settings = await VoiceSettings.load(fresh: true);
+
+    // Neural first: if it loads, the system engine is not used at all.
+    _useNeural = false;
+    if (kNeuralVoicesAvailable &&
+        settings.kind == VoiceKind.neural &&
+        settings.neuralModelId != null) {
+      final voice = kNeuralVoices
+          .where((v) => v.id == settings.neuralModelId)
+          .firstOrNull;
+      if (voice != null) {
+        _useNeural = await _neural.load(voice);
+        // Our rate scale has 0.5 as normal; sherpa's has 1.0.
+        _neuralSpeed = (settings.rate / 0.5).clamp(0.4, 2.0);
+        // ignore: avoid_print
+        print('ECHO voice=neural:${voice.id} loaded=$_useNeural '
+            'speed=$_neuralSpeed');
+        if (_useNeural) {
+          if (_state == PlayState.noVoice) _state = PlayState.idle;
+          return;
+        }
+      }
+    }
+
     try {
       final name = settings.systemVoiceName;
       final locale = settings.systemVoiceLocale;
@@ -115,7 +149,7 @@ class TtsController {
       return;
     }
     _runToken++;
-    await _tts.stop();
+    await _stopAudio();
     _chunks = chunks;
     _index = startAt.clamp(0, chunks.length - 1);
     _state = PlayState.playing;
@@ -125,6 +159,12 @@ class TtsController {
 
   Future<void> _run() async {
     final token = ++_runToken;
+    // Neural synthesis is pipelined, so it needs its own loop; the cursor
+    // and state handling are identical.
+    if (_useNeural) {
+      await _runNeural(token);
+      return;
+    }
     while (_index < _chunks.length &&
         _state == PlayState.playing &&
         token == _runToken) {
@@ -144,6 +184,47 @@ class TtsController {
       onCursor?.call(_index);
       _notify();
     }
+    _finishIfDone(token);
+  }
+
+  /// Neural playback. `synthesize` blocks the isolate but `play` runs on a
+  /// native audio thread, so generating sentence N+1 while N is still being
+  /// spoken hides most of the synthesis cost — without it there would be an
+  /// audible gap before every sentence.
+  Future<void> _runNeural(int token) async {
+    Uint8List? pending = _synthesizeAt(_index);
+
+    while (_index < _chunks.length &&
+        _state == PlayState.playing &&
+        token == _runToken) {
+      final current = pending;
+      if (current == null) {
+        // Nothing usable for this chunk; skip rather than stall.
+        _index++;
+        pending = _synthesizeAt(_index);
+        continue;
+      }
+
+      final playing = _neural.play(current);
+      // Generate the next one while this is audible.
+      pending = _synthesizeAt(_index + 1);
+      final completed = await playing;
+
+      if (_state != PlayState.playing || token != _runToken) return;
+      if (!completed) return; // stopped mid-utterance
+      _index++;
+      onCursor?.call(_index);
+      _notify();
+    }
+    _finishIfDone(token);
+  }
+
+  Uint8List? _synthesizeAt(int index) {
+    if (index < 0 || index >= _chunks.length) return null;
+    return _neural.synthesize(_chunks[index], speed: _neuralSpeed);
+  }
+
+  void _finishIfDone(int token) {
     if (token == _runToken && _index >= _chunks.length) {
       _state = PlayState.idle;
       _index = 0;
@@ -156,8 +237,17 @@ class TtsController {
     if (_state != PlayState.playing) return;
     _state = PlayState.paused;
     _runToken++; // retire the running loop
-    await _tts.stop();
+    await _stopAudio();
     _notify();
+  }
+
+  /// Both engines pause the same way — stop and remember the cursor.
+  Future<void> _stopAudio() async {
+    if (_useNeural) {
+      await _neural.stop();
+    } else {
+      await _tts.stop();
+    }
   }
 
   Future<void> resume() async {
@@ -171,7 +261,7 @@ class TtsController {
     _state = PlayState.idle;
     _index = 0;
     _runToken++;
-    await _tts.stop();
+    await _stopAudio();
     _notify();
   }
 
