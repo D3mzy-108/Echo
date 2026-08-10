@@ -47,7 +47,8 @@
       "PowerShell(flutter build apk --release; if \\($?\\) { $env:ADB = \"$env:LOCALAPPDATA\\\\Android\\\\Sdk\\\\platform-tools\\\\adb.exe\"; & $env:ADB -s emulator-5554 install -r build\\\\app\\\\outputs\\\\flutter-apk\\\\app-release.apk })",
       "PowerShell($env:ADB = \"$env:LOCALAPPDATA\\\\Android\\\\Sdk\\\\platform-tools\\\\adb.exe\"; & $env:ADB -s emulator-5554 shell am start -n com.demilade.echo/.MainActivity; Start-Sleep -Seconds 8; & $env:ADB -s emulator-5554 shell input tap 540 1512; Start-Sleep -Milliseconds 800; & $env:ADB -s emulator-5554 shell input tap 540 1365; Start-Sleep -Seconds 5; & $env:ADB -s emulator-5554 shell \"dumpsys window windows | grep -E 'Window #'\"; & $env:ADB -s emulator-5554 shell screencap -p /sdcard/echo5.png; & $env:ADB -s emulator-5554 pull /sdcard/echo5.png \"C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--Users-HP-Desktop-PROJECTS-Flutter-echo\\\\9360bad7-9701-4eb9-a365-a87d3aa95b0f\\\\scratchpad\\\\echo5.png\")",
       "PowerShell($env:ADB = \"$env:LOCALAPPDATA\\\\Android\\\\Sdk\\\\platform-tools\\\\adb.exe\"; & $env:ADB -s emulator-5554 shell input tap 1018 870; Start-Sleep -Seconds 3; & $env:ADB -s emulator-5554 shell screencap -p /sdcard/echo6.png; & $env:ADB -s emulator-5554 pull /sdcard/echo6.png \"C:\\\\Users\\\\HP\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--Users-HP-Desktop-PROJECTS-Flutter-echo\\\\9360bad7-9701-4eb9-a365-a87d3aa95b0f\\\\scratchpad\\\\echo6.png\"; & $env:ADB -s emulator-5554 logcat -d -t 200 | Select-String -Pattern \"ECHO grab|ClipboardService\" | Select-Object -Last 10)",
-      "Bash(git commit -q -m 'M1: spike — permission gateway, overlay square, clipboard probe *)"
+      "Bash(git commit -q -m 'M1: spike — permission gateway, overlay square, clipboard probe *)",
+      "Bash(awk '{print $5, $9}')"
     ]
   }
 }

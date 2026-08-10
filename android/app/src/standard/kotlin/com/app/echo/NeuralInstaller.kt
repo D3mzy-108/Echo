@@ -1,4 +1,4 @@
-package com.echo.app
+package com.app.echo
 
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel

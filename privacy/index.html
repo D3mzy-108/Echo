@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — Echo</title>
+<meta name="description" content="Echo has no servers, no accounts and no analytics. This page explains exactly what stays on your device and the two cases where anything leaves it.">
+<style>
+  :root{
+    --ink:#0B1220; --body:#42506B; --muted:#7A879E;
+    --line:#E7ECF4; --card:#F7F9FC; --page:#FFFFFF;
+    --accent:#5E63EF; --accent-soft:#EEF0FE;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --ink:#F2F5FA; --body:#B3BFD4; --muted:#8794AC;
+      --line:#232B3C; --card:#151B27; --page:#0D121B;
+      --accent:#9BA3FB; --accent-soft:#1A2032;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--page); color:var(--body);
+    font:400 17px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,
+      "Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:720px; margin:0 auto; padding:0 24px}
+
+  /* ---------- header ---------- */
+  header{padding:72px 0 0}
+  .brand{display:flex; align-items:center; gap:14px; margin-bottom:44px}
+  .mark{
+    width:46px; height:46px; border-radius:13px; flex:none;
+    background:linear-gradient(135deg,#9BA3FB,#5E63EF);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 8px 20px rgba(94,99,239,.28);
+  }
+  .brand span{font-weight:600; color:var(--ink); font-size:19px; letter-spacing:-.2px}
+  h1{
+    color:var(--ink); font-size:44px; line-height:1.15; font-weight:600;
+    letter-spacing:-1.1px; margin:0 0 14px;
+  }
+  .updated{color:var(--muted); font-size:15px; margin:0 0 40px}
+
+  /* ---------- summary ---------- */
+  .summary{
+    background:var(--card); border:1px solid var(--line);
+    border-radius:18px; padding:26px 28px; margin:0 0 8px;
+  }
+  .summary h2{
+    margin:0 0 14px; font-size:13px; font-weight:700; letter-spacing:.09em;
+    text-transform:uppercase; color:var(--accent);
+  }
+  .summary ul{margin:0; padding-left:20px}
+  .summary li{margin:9px 0}
+  .summary strong{color:var(--ink); font-weight:600}
+
+  /* ---------- sections ---------- */
+  section{padding:38px 0 0}
+  h2{color:var(--ink); font-size:24px; font-weight:600; letter-spacing:-.4px; margin:0 0 12px}
+  h3{color:var(--ink); font-size:17px; font-weight:600; margin:26px 0 8px}
+  p{margin:0 0 15px}
+  a{color:var(--accent); text-decoration:none; border-bottom:1px solid transparent}
+  a:hover{border-bottom-color:currentColor}
+  ul.plain{margin:0 0 15px; padding-left:20px}
+  ul.plain li{margin:8px 0}
+  .lede{color:var(--ink); font-size:19px}
+
+  /* permission table */
+  .perms{width:100%; border-collapse:collapse; margin:6px 0 18px; font-size:15.5px}
+  .perms th,.perms td{
+    text-align:left; padding:13px 0; border-bottom:1px solid var(--line);
+    vertical-align:top;
+  }
+  .perms th{color:var(--ink); font-weight:600; width:44%; padding-right:20px}
+  .perms tr:last-child td,.perms tr:last-child th{border-bottom:none}
+
+  /* callout */
+  .note{
+    border-left:3px solid var(--accent); background:var(--accent-soft);
+    padding:18px 22px; border-radius:0 12px 12px 0; margin:0 0 16px;
+  }
+  .note p{margin:0; color:var(--ink)}
+
+  hr{border:0; border-top:1px solid var(--line); margin:50px 0 0}
+  footer{padding:28px 0 76px; color:var(--muted); font-size:15px}
+  footer p{margin:0 0 6px}
+
+  @media (max-width:560px){
+    header{padding-top:48px}
+    h1{font-size:34px; letter-spacing:-.7px}
+    body{font-size:16px}
+    .summary{padding:22px}
+    .perms th{width:auto; display:block; padding-bottom:2px; border-bottom:none}
+    .perms td{display:block; padding-top:0}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="mark">
+        <svg width="26" height="26" viewBox="0 0 1024 1024" aria-hidden="true">
+          <g fill="#fff">
+            <rect x="198" y="402" width="76" height="220" rx="38" opacity=".45"/>
+            <rect x="336" y="322" width="76" height="380" rx="38" opacity=".78"/>
+            <rect x="474" y="242" width="76" height="540" rx="38"/>
+            <rect x="612" y="322" width="76" height="380" rx="38" opacity=".78"/>
+            <rect x="750" y="402" width="76" height="220" rx="38" opacity=".45"/>
+          </g>
+        </svg>
+      </div>
+      <span>Echo</span>
+    </div>
+
+    <h1>Privacy Policy</h1>
+    <p class="updated">Last updated 26 July 2026</p>
+
+    <div class="summary">
+      <h2>The short version</h2>
+      <ul>
+        <li>Echo has <strong>no accounts, no analytics, no advertising and no servers</strong>. There is nowhere for your data to go.</li>
+        <li>The developer <strong>never receives your messages</strong>, or anything else about you.</li>
+        <li>Your messages are read, spoken and then <strong>discarded</strong>. They are never written to storage.</li>
+        <li>Two things do use the network, and both are explained plainly below: <strong>voices marked “needs internet”</strong>, and <strong>downloading a natural voice</strong>.</li>
+      </ul>
+    </div>
+  </header>
+
+  <section>
+    <h2>What Echo is</h2>
+    <p class="lede">Echo shows a small bubble on top of your other apps. You copy a message, tap the bubble, and Echo reads it aloud using your phone's text-to-speech.</p>
+    <p>It is a small personal project, not a company. There is no backend service behind it and no business model that depends on knowing anything about you.</p>
+  </section>
+
+  <section>
+    <h2>Information Echo collects</h2>
+    <p><strong>None.</strong> Echo does not collect, transmit or sell personal information. Specifically, it does not gather your name, email address, phone number, contacts, location, advertising identifiers or device identifiers, and it contains no analytics, tracking or crash-reporting services of any kind.</p>
+    <p>You are never asked to create an account, because there is no account to create.</p>
+  </section>
+
+  <section>
+    <h2>How your messages are handled</h2>
+    <p>When you tap the bubble, Echo reads the text currently on your clipboard so it can show it to you and speak it. That text lives in the app's memory for as long as you are using it.</p>
+    <p>It is <strong>not saved to a file, not written to a database, and not sent to the developer</strong>. When you dismiss the panel or stop playback, it is gone. Closing the app clears it as well.</p>
+    <p>Echo only looks at the clipboard at the moment you tap the bubble. It does not monitor your clipboard in the background, and it cannot read your chats — it only ever sees what you deliberately copy.</p>
+  </section>
+
+  <section>
+    <h2>What is stored on your device</h2>
+    <p>A few small settings are saved in Echo's private storage so the app behaves the way you left it:</p>
+    <ul class="plain">
+      <li>The voice you chose, and your speed setting.</li>
+      <li>A resume marker, so that if the app is interrupted mid-message it can pick up where it stopped. This is a numeric fingerprint of the last message plus a position — <strong>not the message itself</strong>, and the original text cannot be reconstructed from it.</li>
+      <li>Any natural voice you downloaded, if you are using the version of Echo that offers them.</li>
+    </ul>
+    <p>All of this stays in app-private storage on your phone. No other app can read it, it is never uploaded anywhere, and uninstalling Echo deletes all of it.</p>
+  </section>
+
+  <section>
+    <h2>When anything leaves your device</h2>
+    <p>Echo itself never sends your data anywhere. There are two situations where the network is used, and you are in control of both.</p>
+
+    <h3>1. Voices marked “needs internet”</h3>
+    <p>Your phone's text-to-speech engine — usually Google's — offers some voices that are generated on Google's servers rather than on your phone. In Echo's voice picker these are labelled <strong>“needs internet”</strong>.</p>
+    <div class="note">
+      <p>If you choose one of those voices, Android sends the text being read to that voice provider in order to produce the audio. That transfer is handled by your phone's speech engine under its own privacy policy, not by Echo, and it happens with any app that uses those voices.</p>
+    </div>
+    <p>If you would rather nothing left your phone, pick a voice that is <em>not</em> marked “needs internet”, or use one of the downloadable natural voices. Those run entirely on your device and work with the network switched off.</p>
+
+    <h3>2. Downloading a natural voice</h3>
+    <p>Some versions of Echo let you download a higher-quality voice that then runs offline. Downloading it fetches a public file from a code-hosting service. The request contains <strong>no personal information and none of your messages</strong> — it is an ordinary file download. Once installed, that voice needs no connection at all.</p>
+  </section>
+
+  <section>
+    <h2>Permissions, and why each one exists</h2>
+    <table class="perms">
+      <tr>
+        <th>Display over other apps</th>
+        <td>Draws the bubble and the reading panel on top of whatever you are using. This is the whole point of the app.</td>
+      </tr>
+      <tr>
+        <th>Notifications</th>
+        <td>Android requires a visible notification while an app plays audio in the background. Without it, playback cannot run.</td>
+      </tr>
+      <tr>
+        <th>Foreground service</th>
+        <td>Keeps reading aloud while you use other apps, instead of being cut off the moment you switch away.</td>
+      </tr>
+      <tr>
+        <th>Internet</th>
+        <td>Used only for the two cases above. Echo has no server to talk to.</td>
+      </tr>
+    </table>
+    <p>Echo does not request access to your contacts, messages, camera, microphone, location or files.</p>
+  </section>
+
+  <section>
+    <h2>Children</h2>
+    <p>Echo is not directed at children and collects no information from anyone, including children.</p>
+  </section>
+
+  <section>
+    <h2>Changes to this policy</h2>
+    <p>If Echo ever changes in a way that affects this policy, this page will be updated and the date at the top will change. If a future version were ever to collect anything, it would be stated here clearly and asked for first.</p>
+  </section>
+
+  <section>
+    <h2>Contact</h2>
+    <p>Questions about this policy or about how Echo handles data can be sent to
+      <a href="mailto:d3mzy108@gmail.com">d3mzy108@gmail.com</a>.</p>
+  </section>
+
+  <hr>
+  <footer>
+    <p>Echo — reads your messages aloud, without leaving the chat.</p>
+    <p>This policy applies to the Echo Android application.</p>
+  </footer>
+
+</div>
+</body>
+</html>

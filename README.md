@@ -79,8 +79,8 @@ text (the launcher has a *Copy sample text* dev button) → tap the bubble.
 On an emulator you can skip the Settings round-trip:
 
 ```sh
-adb shell appops set com.demilade.echo SYSTEM_ALERT_WINDOW allow
-adb shell pm grant com.demilade.echo android.permission.POST_NOTIFICATIONS
+adb shell appops set com.app.echo SYSTEM_ALERT_WINDOW allow
+adb shell pm grant com.app.echo android.permission.POST_NOTIFICATIONS
 ```
 
 ## Build

@@ -1,4 +1,4 @@
-package com.echo.app
+package com.app.echo
 
 import android.os.Handler
 import android.os.Looper

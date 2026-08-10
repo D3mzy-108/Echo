@@ -194,6 +194,6 @@ On each physical device model you can get:
 5. Tag `v1.0.0` after the first three external installs.
 
 ⚠️ Before first distribution: confirm the applicationId
-(`com.demilade.echo`) — unchangeable after testers install. And back up
+(`com.app.echo`) — unchangeable after testers install. And back up
 `android/app/echo-release.jks` + `android/key.properties` somewhere
 private; losing them breaks every future update.
