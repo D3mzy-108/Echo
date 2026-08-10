@@ -18,8 +18,11 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    id("com.android.application") version "8.7.3" apply false
-    id("org.jetbrains.kotlin.android") version "2.1.0" apply false
+    // AGP 8.11.1 needs Gradle 8.13+ (the wrapper is on 8.14) and JDK 17.
+    // Do not move to Gradle 9 without upgrading AGP again — 8.11 does not
+    // support it.
+    id("com.android.application") version "8.11.1" apply false
+    id("org.jetbrains.kotlin.android") version "2.2.20" apply false
 }
 
 include(":app")
