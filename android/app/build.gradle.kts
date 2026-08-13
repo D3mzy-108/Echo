@@ -34,7 +34,7 @@ android {
         // 26 floor: TTS pause/resume and the overlay behaviour need it.
         // package_rename resets this to 24 — put it back if it reruns.
         minSdk = maxOf(flutter.minSdkVersion, 26)
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = maxOf(flutter.targetSdkVersion, 36)
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
