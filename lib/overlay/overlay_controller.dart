@@ -249,23 +249,39 @@ class OverlayController extends Notifier<OverlayUiState> {
   /// side rather than off the screen.
   Future<void> _enterCaptionWindow() async {
     final screen = _screenDp();
+    // Work the side out from the anchor captured before the panel expanded,
+    // not from the live position: by the time we get here the intercept has
+    // already gone fullscreen and moved the window to the origin, so asking
+    // now always answers x=0 regardless of where the bubble actually sits.
+    //
+    // The window's gravity is CENTER|RIGHT and the plugin inverts drag
+    // deltas for right-gravity windows, so x is the distance *from the right
+    // edge* and grows positive as the bubble is dragged left.
     var onLeft = state.bubbleOnLeft;
-    try {
-      final pos = await FlutterOverlayWindow.getOverlayPosition();
-      // The window is gravity-anchored to the right edge, so x is an offset
-      // measured leftward from that edge: ~0 means parked right, and about
-      // -(screenWidth - bubbleWidth) means parked left. Midpoint decides.
-      onLeft = pos.x < -(screen.w / 2);
-      _log('caption anchor x=${pos.x} screenW=${screen.w} onLeft=$onLeft');
-    } catch (_) {}
+    final anchor = _ghostAnchor;
+    if (anchor != null) {
+      final centreFromRight = anchor.x + OverlayWindows.ghost.w / 2;
+      onLeft = centreFromRight > screen.w / 2;
+      _log('caption side: anchorX=${anchor.x} screenW=${screen.w} '
+          'onLeft=$onLeft');
+    }
     await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
     await FlutterOverlayWindow.resizeOverlay(
       OverlayWindows.caption.w,
       OverlayWindows.caption.h,
       true,
     );
-    final anchor = _ghostAnchor;
-    if (anchor != null) await FlutterOverlayWindow.moveOverlay(anchor);
+    if (anchor != null) {
+      // Widening always extends leftward, because x is measured from the
+      // right edge. That is what we want with the bubble parked right; with
+      // it parked left the window would hang off the screen, so pull the
+      // anchor in by the extra width and let it grow rightward instead.
+      final grown = OverlayWindows.caption.w - OverlayWindows.ghost.w;
+      final target = onLeft
+          ? OverlayPosition(anchor.x - grown, anchor.y)
+          : anchor;
+      await FlutterOverlayWindow.moveOverlay(target);
+    }
     state = state.copyWith(bubbleOnLeft: onLeft);
   }
 
