@@ -545,8 +545,11 @@ class _CaptionPill extends StatelessWidget {
 }
 
 /// State 4 — reading, expanded. The whole message line by line, locked to
-/// whatever is being spoken. Tap a line to jump back to it; the transport
-/// sits at the bottom so it stays reachable one-handed.
+/// whatever is being spoken; tap a line to jump back to it.
+///
+/// Deliberately a dialog rather than a takeover: it sits on the same faint
+/// scrim as the intercept and dismisses the same three ways (swipe, tap
+/// outside, back), so the chat behind stays visible.
 class LyricsPanel extends ConsumerStatefulWidget {
   const LyricsPanel({super.key});
 
@@ -555,18 +558,36 @@ class LyricsPanel extends ConsumerStatefulWidget {
 }
 
 class _LyricsPanelState extends ConsumerState<LyricsPanel> {
-  final _scroll = ScrollController();
   final _keys = <int, GlobalKey>{};
   int _lastCentred = -1;
 
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
+  /// Same swipe-to-dismiss feel as the intercept panel.
+  Offset _drag = Offset.zero;
+  bool _dragging = false;
+  static const _dismissDistance = 96.0;
+  static const _dismissVelocity = 700.0;
+
+  void _dismiss() => ref.read(overlayControllerProvider.notifier).closeLyrics();
+
+  void _onPanUpdate(DragUpdateDetails d) => setState(() {
+        _dragging = true;
+        _drag += d.delta;
+      });
+
+  void _onPanEnd(DragEndDetails d) {
+    if (d.velocity.pixelsPerSecond.distance > _dismissVelocity ||
+        _drag.distance > _dismissDistance) {
+      _dismiss();
+      return;
+    }
+    setState(() {
+      _dragging = false;
+      _drag = Offset.zero;
+    });
   }
 
-  /// Keeps the spoken line parked just above centre. Called after layout,
-  /// because the key's context only exists once the line has been built.
+  /// Keeps the spoken line just above centre. Runs after layout, because
+  /// the key's context only exists once that line has been built.
   void _centreOn(int index) {
     if (index == _lastCentred) return;
     _lastCentred = index;
@@ -575,7 +596,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
       if (ctx == null || !mounted) return;
       Scrollable.ensureVisible(
         ctx,
-        alignment: 0.35,
+        alignment: 0.32,
         duration: const Duration(milliseconds: 420),
         curve: Curves.easeOutCubic,
       );
@@ -587,143 +608,179 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     final ui = ref.watch(overlayControllerProvider);
     final notifier = ref.read(overlayControllerProvider.notifier);
     final playing = ui.play == PlayState.playing;
+    final total = ui.chunkCount;
     _centreOn(ui.chunkIndex);
+
+    final dragFade = (1 - _drag.distance / 260).clamp(0.45, 1.0).toDouble();
+    final snap = _dragging ? Duration.zero : const Duration(milliseconds: 200);
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) notifier.closeLyrics();
+        if (!didPop) _dismiss();
       },
       child: Stack(
         children: [
-          // Tapping away collapses back to the caption pill; playback is
-          // untouched by how much of it you are looking at.
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: notifier.closeLyrics,
-              child: const ColoredBox(color: Color(0xF20B1220)),
+              onTap: _dismiss,
+              child: const ColoredBox(color: Color(0x0D0F172A)),
             ),
           ),
           SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child: ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(26, 40, 26, 28),
-                    itemCount: ui.lines.length,
-                    itemBuilder: (context, i) {
-                      final isCurrent = i == ui.chunkIndex;
-                      final isPast = i < ui.chunkIndex;
-                      final key = _keys.putIfAbsent(i, GlobalKey.new);
-                      return GestureDetector(
-                        key: key,
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => notifier.seekToLine(i),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 260),
-                          curve: Curves.easeOut,
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 260),
-                            curve: Curves.easeOut,
-                            style: TextStyle(
-                              color: isCurrent
-                                  ? Colors.white
-                                  : isPast
-                                      ? const Color(0x5CFFFFFF)
-                                      : const Color(0x8AFFFFFF),
-                              fontSize: isCurrent ? 25 : 21,
-                              height: 1.34,
-                              fontWeight:
-                                  isCurrent ? FontWeight.w700 : FontWeight.w600,
-                              decoration: TextDecoration.none,
-                            ),
-                            child: Text(ui.lines[i]),
-                          ),
+            minimum: const EdgeInsets.all(12),
+            child: Center(
+              child: AnimatedSlide(
+                offset: Offset(
+                  _drag.dx / OverlayWindows.panel.w,
+                  _drag.dy / OverlayWindows.panel.h,
+                ),
+                duration: snap,
+                curve: Curves.easeOut,
+                child: AnimatedOpacity(
+                  opacity: dragFade,
+                  duration: snap,
+                  child: GestureDetector(
+                    onPanUpdate: _onPanUpdate,
+                    onPanEnd: _onPanEnd,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: OverlayWindows.panel.w,
+                        maxHeight: OverlayWindows.panel.h,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+                        decoration: BoxDecoration(
+                          color: EchoTokens.surface,
+                          borderRadius:
+                              BorderRadius.circular(EchoTokens.panelRadius),
+                          boxShadow: EchoTokens.shadow,
                         ),
-                      );
-                    },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Center(
+                              child: Container(
+                                width: 36,
+                                height: 4,
+                                margin: const EdgeInsets.only(bottom: 14),
+                                decoration: BoxDecoration(
+                                  color: EchoTokens.canvas,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: ShaderMask(
+                                // Fade lines out at the card's edges rather
+                                // than letting them be sliced off.
+                                shaderCallback: (rect) => const LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.black,
+                                    Colors.black,
+                                    Colors.transparent,
+                                  ],
+                                  stops: [0, .07, .9, 1],
+                                ).createShader(rect),
+                                blendMode: BlendMode.dstIn,
+                                child: ListView.builder(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 8),
+                                  itemCount: ui.lines.length,
+                                  itemBuilder: (context, i) {
+                                    final isCurrent = i == ui.chunkIndex;
+                                    final isPast = i < ui.chunkIndex;
+                                    final key =
+                                        _keys.putIfAbsent(i, GlobalKey.new);
+                                    return GestureDetector(
+                                      key: key,
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => notifier.seekToLine(i),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 7,
+                                        ),
+                                        child: AnimatedDefaultTextStyle(
+                                          duration: const Duration(
+                                            milliseconds: 260,
+                                          ),
+                                          curve: Curves.easeOut,
+                                          style: TextStyle(
+                                            color: isCurrent
+                                                ? EchoTokens.text
+                                                : isPast
+                                                    ? const Color(0xFFB4BECD)
+                                                    : EchoTokens.secondary,
+                                            fontSize: isCurrent ? 19 : 16,
+                                            height: 1.4,
+                                            fontWeight: isCurrent
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            decoration: TextDecoration.none,
+                                          ),
+                                          child: Text(ui.lines[i]),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(2),
+                              child: LinearProgressIndicator(
+                                value: total == 0 ? 0 : ui.chunkIndex / total,
+                                minHeight: 3,
+                                color: EchoTokens.accent,
+                                backgroundColor: EchoTokens.canvas,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                Text(
+                                  total == 0
+                                      ? ''
+                                      : '${(ui.chunkIndex + 1).clamp(1, total)}'
+                                          ' of $total',
+                                  style: const TextStyle(
+                                    color: EchoTokens.secondary,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const Spacer(),
+                                _LyricsButton(
+                                  label: playing ? 'Pause' : 'Resume',
+                                  icon: playing
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  onTap: () => playing
+                                      ? notifier.pause()
+                                      : notifier.resume(),
+                                  filled: true,
+                                ),
+                                const SizedBox(width: 10),
+                                _LyricsButton(
+                                  label: 'Stop',
+                                  icon: Icons.stop_rounded,
+                                  onTap: notifier.stopReading,
+                                  filled: false,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                _LyricsTransport(
-                  playing: playing,
-                  onToggle: () => playing ? notifier.pause() : notifier.resume(),
-                  onStop: notifier.stopReading,
-                  progress: ui.chunkCount == 0
-                      ? 0
-                      : ui.chunkIndex / ui.chunkCount,
-                  label: ui.chunkCount == 0
-                      ? ''
-                      : '${(ui.chunkIndex + 1).clamp(1, ui.chunkCount)}'
-                          ' of ${ui.chunkCount}',
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LyricsTransport extends StatelessWidget {
-  const _LyricsTransport({
-    required this.playing,
-    required this.onToggle,
-    required this.onStop,
-    required this.progress,
-    required this.label,
-  });
-
-  final bool playing;
-  final VoidCallback onToggle;
-  final VoidCallback onStop;
-  final double progress;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(26, 6, 26, 26),
-      child: Column(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 3,
-              color: EchoTokens.accent,
-              backgroundColor: const Color(0x1FFFFFFF),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Color(0x8AFFFFFF),
-                  fontSize: 13,
-                  decoration: TextDecoration.none,
-                ),
-              ),
-              const Spacer(),
-              _LyricsButton(
-                label: playing ? 'Pause' : 'Resume',
-                icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                onTap: onToggle,
-                filled: true,
-              ),
-              const SizedBox(width: 12),
-              _LyricsButton(
-                label: 'Stop',
-                icon: Icons.stop_rounded,
-                onTap: onStop,
-                filled: false,
-              ),
-            ],
           ),
         ],
       ),
@@ -753,13 +810,17 @@ class _LyricsButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          width: 54,
-          height: 54,
+          width: 46,
+          height: 46,
           decoration: BoxDecoration(
-            color: filled ? EchoTokens.accent : const Color(0x1FFFFFFF),
+            color: filled ? EchoTokens.accent : EchoTokens.canvas,
             shape: BoxShape.circle,
           ),
-          child: Icon(icon, size: 27, color: Colors.white),
+          child: Icon(
+            icon,
+            size: 24,
+            color: filled ? Colors.white : EchoTokens.secondary,
+          ),
         ),
       ),
     );
