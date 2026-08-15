@@ -10,6 +10,55 @@ class EchoNative {
 
   static const _channel = MethodChannel('echo/native');
 
+  static void Function(String command)? _onCommand;
+  static bool _handlerAttached = false;
+
+  /// Receives playback commands raised outside the app's own UI — the
+  /// notification buttons, the lock screen, and headset/Bluetooth buttons.
+  /// Values: `play`, `pause`, `stop`, `next`, `previous`.
+  static void setPlaybackCommandHandler(void Function(String command)? h) {
+    _onCommand = h;
+    if (_handlerAttached) return;
+    _handlerAttached = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'playbackCommand') {
+        _onCommand?.call(call.arguments as String? ?? '');
+      }
+      return null;
+    });
+  }
+
+  /// Begins a playback session: takes a wake lock so the CPU survives the
+  /// screen going off, claims audio focus, and puts a MediaSession plus a
+  /// media notification in place.
+  static Future<void> playbackStart({
+    required String title,
+    required int total,
+  }) =>
+      _channel.invokeMethod<void>('playbackStart', {
+        'title': title,
+        'total': total,
+      });
+
+  /// Reports progress. Also drives the wake lock — it is held while
+  /// [playing] and released when not, so a paused read does not pin the CPU.
+  static Future<void> playbackUpdate({
+    required int index,
+    required int total,
+    required bool playing,
+    String line = '',
+  }) =>
+      _channel.invokeMethod<void>('playbackUpdate', {
+        'index': index,
+        'total': total,
+        'playing': playing,
+        'line': line,
+      });
+
+  /// Ends the session and releases everything.
+  static Future<void> playbackStop() =>
+      _channel.invokeMethod<void>('playbackStop');
+
   /// Reads the primary clip via ClipboardManager using the application
   /// context. Returns null when the clipboard is empty or when Android
   /// denies access because no window of this app currently holds focus

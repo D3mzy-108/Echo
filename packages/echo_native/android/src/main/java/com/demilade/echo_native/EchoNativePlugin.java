@@ -29,7 +29,8 @@ import io.flutter.plugin.common.MethodChannel;
  * so Flutter's own Clipboard channel has no listener there. This shim talks
  * to the platform directly with the application context.
  */
-public class EchoNativePlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
+public class EchoNativePlugin implements FlutterPlugin, MethodChannel.MethodCallHandler,
+        EchoPlayback.CommandListener {
     private MethodChannel channel;
     private Context context;
 
@@ -87,6 +88,30 @@ public class EchoNativePlugin implements FlutterPlugin, MethodChannel.MethodCall
             }
             case "pcmStop":
                 stopPcm();
+                result.success(true);
+                break;
+            case "playbackStart": {
+                String title = call.argument("title");
+                Integer total = call.argument("total");
+                EchoPlayback.get(context).start(this, title, total == null ? 0 : total);
+                result.success(true);
+                break;
+            }
+            case "playbackUpdate": {
+                Integer index = call.argument("index");
+                Integer total = call.argument("total");
+                Boolean playing = call.argument("playing");
+                String line = call.argument("line");
+                EchoPlayback.get(context).update(
+                        index == null ? 0 : index,
+                        total == null ? 0 : total,
+                        playing != null && playing,
+                        line);
+                result.success(true);
+                break;
+            }
+            case "playbackStop":
+                EchoPlayback.get(context).stop();
                 result.success(true);
                 break;
             default:
@@ -240,6 +265,18 @@ public class EchoNativePlugin implements FlutterPlugin, MethodChannel.MethodCall
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * A notification button, lock-screen control or headset button. Forwarded
+     * to the engine that started playback, on the main thread because
+     * MethodChannel calls must not come from the audio-focus thread.
+     */
+    @Override
+    public void onPlaybackCommand(final String command) {
+        main.post(() -> {
+            if (channel != null) channel.invokeMethod("playbackCommand", command);
+        });
     }
 
     @Override

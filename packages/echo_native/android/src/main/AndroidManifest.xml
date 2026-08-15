@@ -1,1 +1,18 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Keeps the CPU running through a long read with the screen off. The
+         overlay's foreground service keeps the process alive but does not
+         prevent CPU suspend, which is what stalled playback mid-message. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+
+    <application>
+        <receiver
+            android:name=".EchoPlaybackReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.demilade.echo_native.PLAY"/>
+                <action android:name="com.demilade.echo_native.PAUSE"/>
+                <action android:name="com.demilade.echo_native.STOP"/>
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -50,6 +50,21 @@ class TtsController {
   int get chunkIndex => _index;
   int get chunkCount => _chunks.length;
 
+  /// The sentences being read, for the caption and the lyrics view.
+  List<String> get chunks => List.unmodifiable(_chunks);
+  String get currentLine =>
+      _index >= 0 && _index < _chunks.length ? _chunks[_index] : '';
+
+  /// Mirrors progress out to the notification, lock screen and wake lock.
+  void _pushSession() {
+    unawaited(EchoNative.playbackUpdate(
+      index: _index,
+      total: _chunks.length,
+      playing: _state == PlayState.playing,
+      line: currentLine,
+    ));
+  }
+
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
@@ -153,8 +168,33 @@ class TtsController {
     _chunks = chunks;
     _index = startAt.clamp(0, chunks.length - 1);
     _state = PlayState.playing;
+    // Claim the wake lock and controls before the first utterance, so a
+    // screen-off read never has a window with nothing holding the CPU.
+    await EchoNative.playbackStart(
+      title: 'Echo',
+      total: _chunks.length,
+    );
+    _pushSession();
     _notify();
     await _run();
+  }
+
+  /// Jumps to a sentence — the lyrics view's tap-to-backtrack. Safe to call
+  /// while playing or paused; playback continues from [index].
+  Future<void> seekTo(int index) async {
+    if (_chunks.isEmpty) return;
+    final target = index.clamp(0, _chunks.length - 1);
+    final wasPlaying = _state == PlayState.playing;
+    _runToken++; // retire the loop that is mid-utterance
+    await _stopAudio();
+    _index = target;
+    onCursor?.call(_index);
+    _pushSession();
+    _notify();
+    if (wasPlaying) {
+      _state = PlayState.playing;
+      await _run();
+    }
   }
 
   Future<void> _run() async {
@@ -182,6 +222,7 @@ class TtsController {
       if (_state != PlayState.playing || token != _runToken) return;
       _index++;
       onCursor?.call(_index);
+      _pushSession();
       _notify();
     }
     _finishIfDone(token);
@@ -214,6 +255,7 @@ class TtsController {
       if (!completed) return; // stopped mid-utterance
       _index++;
       onCursor?.call(_index);
+      _pushSession();
       _notify();
     }
     _finishIfDone(token);
@@ -228,6 +270,7 @@ class TtsController {
     if (token == _runToken && _index >= _chunks.length) {
       _state = PlayState.idle;
       _index = 0;
+      unawaited(EchoNative.playbackStop());
       _notify();
       onComplete?.call();
     }
@@ -238,6 +281,7 @@ class TtsController {
     _state = PlayState.paused;
     _runToken++; // retire the running loop
     await _stopAudio();
+    _pushSession(); // also drops the wake lock while paused
     _notify();
   }
 
@@ -253,6 +297,7 @@ class TtsController {
   Future<void> resume() async {
     if (_state != PlayState.paused) return;
     _state = PlayState.playing;
+    _pushSession(); // re-acquires the wake lock
     _notify();
     await _run();
   }
@@ -262,6 +307,7 @@ class TtsController {
     _index = 0;
     _runToken++;
     await _stopAudio();
+    await EchoNative.playbackStop();
     _notify();
   }
 

@@ -111,6 +111,9 @@ class OverlayController extends Notifier<OverlayUiState> {
       onCursor: _persistCursor,
     );
     unawaited(_initTts());
+    // Notification buttons, lock screen, headset/Bluetooth buttons, and
+    // audio-focus changes (a call taking over) all arrive here.
+    EchoNative.setPlaybackCommandHandler(_onPlaybackCommand);
     // The launcher pings us once the overlay is actually on screen. This
     // engine is pre-warmed at app launch, long before that, so it is the
     // only reliable moment to start the settle countdown — otherwise the
@@ -281,6 +284,23 @@ class OverlayController extends Notifier<OverlayUiState> {
       );
     });
     unawaited(tts.play(prepared.chunks, startAt: startAt));
+  }
+
+  /// Playback control from outside the overlay's own UI. The whole point is
+  /// that a long read can be driven with the phone in a pocket.
+  void _onPlaybackCommand(String command) {
+    switch (command) {
+      case 'play':
+        unawaited(resume());
+      case 'pause':
+        unawaited(pause());
+      case 'stop':
+        unawaited(stopReading());
+      case 'next':
+        unawaited(tts.seekTo(tts.chunkIndex + 1));
+      case 'previous':
+        unawaited(tts.seekTo(tts.chunkIndex - 1));
+    }
   }
 
   Future<void> pause() async {
