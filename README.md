@@ -69,9 +69,24 @@ storeFile=echo-release.jks
 
 ## Run (development)
 
+**A flavour is required.** This project defines `standard` and `hd`, so a
+bare `flutter run` (or the IDE's plain run button) fails with:
+
+> Gradle build failed to produce an .apk file.
+
+That message is misleading — the build succeeded. Without `--flavor`,
+Gradle runs the aggregate `assembleDebug`, which builds *both* flavours
+into `apk/standard/debug/` and `apk/hd/debug/`, and Flutter then looks for
+an unflavoured `app-debug.apk` that a flavoured project never produces.
+
 ```sh
-flutter run          # picks the connected device
+flutter run --flavor standard
+flutter run --flavor hd --dart-define=ECHO_HD=true   # neural voices
 ```
+
+VS Code users can just pick a configuration from the run dropdown —
+[.vscode/launch.json](.vscode/launch.json) defines both with the flags
+already set.
 
 Then in the app: grant the overlay permission → **Start Echo** → copy some
 text (the launcher has a *Copy sample text* dev button) → tap the bubble.
