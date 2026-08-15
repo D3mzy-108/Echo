@@ -331,7 +331,12 @@ public class EchoPlayback {
                 .setStyle(style)
                 .setOngoing(playing)
                 .setOnlyAlertOnce(true)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                // The title carries the sentence being read, which is the
+                // user's private message. PRIVATE keeps it out of a locked
+                // screen — Android redacts the content there while leaving
+                // the transport controls usable, which is exactly the point
+                // of the notification when the phone is in a pocket.
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .addAction(toggle)
                 .addAction(stop);
 

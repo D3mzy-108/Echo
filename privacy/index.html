@@ -118,7 +118,7 @@
     </div>
 
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated 26 July 2026</p>
+    <p class="updated">Last updated 15 August 2026</p>
 
     <div class="summary">
       <h2>The short version</h2>
@@ -148,6 +148,7 @@
     <p>When you tap the bubble, Echo reads the text currently on your clipboard so it can show it to you and speak it. That text lives in the app's memory for as long as you are using it.</p>
     <p>It is <strong>not saved to a file, not written to a database, and not sent to the developer</strong>. When you dismiss the panel or stop playback, it is gone. Closing the app clears it as well.</p>
     <p>Echo only looks at the clipboard at the moment you tap the bubble. It does not monitor your clipboard in the background, and it cannot read your chats — it only ever sees what you deliberately copy.</p>
+    <p>While a message is being read, the sentence currently being spoken is shown on your screen and in Echo's playback notification, so you can follow along and control playback. <strong>That notification is marked private</strong>, which means Android hides its contents on a locked screen and shows only the playback controls.</p>
   </section>
 
   <section>
@@ -190,6 +191,10 @@
       <tr>
         <th>Foreground service</th>
         <td>Keeps reading aloud while you use other apps, instead of being cut off the moment you switch away.</td>
+      </tr>
+      <tr>
+        <th>Keep the device awake</th>
+        <td>Held only while a message is being read, so a long one keeps playing when the screen turns off. Released the moment you pause, stop, or it finishes.</td>
       </tr>
       <tr>
         <th>Internet</th>
