@@ -45,6 +45,99 @@ void main() {
     });
   });
 
+  group('markdown stripping', () {
+    String md(String s) => TextSanitizer.stripMarkdown(s).trim();
+
+    test('emphasis', () {
+      expect(md('**bold**'), 'bold');
+      expect(md('*italic*'), 'italic');
+      expect(md('***both***'), 'both');
+      expect(md('__bold__'), 'bold');
+      expect(md('_italic_'), 'italic');
+      expect(md('~~struck~~'), 'struck');
+    });
+
+    test('leaves snake_case and mid-word underscores alone', () {
+      expect(md('call read_clipboard now'), 'call read_clipboard now');
+      expect(md('a_b_c'), 'a_b_c');
+    });
+
+    test('headings, quotes and bullets lose their markers', () {
+      expect(md('# Heading'), 'Heading');
+      expect(md('### Smaller'), 'Smaller');
+      expect(md('> quoted line'), 'quoted line');
+      expect(md('- first\n- second'), 'first\nsecond');
+      expect(md('* starred\n+ plussed'), 'starred\nplussed');
+    });
+
+    test('numbered lists keep their numbers', () {
+      // "1." carries meaning when spoken; a leading dash does not.
+      expect(md('1. first\n2. second'), '1. first\n2. second');
+    });
+
+    test('links and images reduce to their text', () {
+      expect(md('see [the docs](https://example.com) now'), 'see the docs now');
+      expect(md('![a diagram](img.png)'), 'a diagram');
+      expect(md('[label][ref]'), 'label');
+    });
+
+    test('code survives without its backticks', () {
+      expect(md('run `flutter test` first'), 'run flutter test first');
+      expect(md('```dart\nvar x = 1;\n```'), 'var x = 1;');
+    });
+
+    test('rules and table pipes', () {
+      // stripMarkdown removes the rule line itself; collapsing the blank
+      // lines it leaves behind is clean()'s job, not this function's.
+      expect(md('above\n\n---\n\nbelow'), isNot(contains('---')));
+      expect(md('above\n\n---\n\nbelow'), contains('above'));
+      expect(md('above\n\n---\n\nbelow'), contains('below'));
+      expect(TextSanitizer.clean('above\n\n---\n\nbelow'), 'above\nbelow');
+
+      expect(md('| a | b |\n|---|---|\n| 1 | 2 |').replaceAll('\n', ' '),
+          contains('a, b'));
+    });
+
+    test('html tags and escapes', () {
+      expect(md('<b>strong</b> text'), 'strong text');
+      expect(md(r'literal \*not italic\*'), 'literal *not italic*');
+    });
+
+    test('a realistic assistant-written message reads as prose', () {
+      const raw = '''
+## Summary
+
+Here are the **three** things you asked about:
+
+1. The *first* item, which uses `flutter build`.
+2. The second — see [the guide](https://example.com/guide).
+3. A ~~dropped~~ revised third point.
+
+> Note: this is **important**.
+
+---
+
+Let me know if that helps!
+''';
+      final out = TextSanitizer.clean(raw);
+      // No markup characters survive into what gets spoken.
+      expect(out, isNot(contains('**')));
+      expect(out, isNot(contains('##')));
+      expect(out, isNot(contains('`')));
+      expect(out, isNot(contains('~~')));
+      expect(out, isNot(contains('](')));
+      expect(out, isNot(contains('---')));
+      // The words do survive.
+      expect(out, contains('Summary'));
+      expect(out, contains('three'));
+      expect(out, contains('the guide'));
+      expect(out, contains('important'));
+      // The bare URL inside the link is gone with the link syntax, so no
+      // stray "link" announcement is left behind.
+      expect(out, isNot(contains('example.com')));
+    });
+  });
+
   group('TextChunker', () {
     test('one word', () {
       expect(TextChunker.chunk('hello'), ['hello']);

@@ -25,6 +25,80 @@ class TextSanitizer {
     multiLine: true,
   );
 
+  // ── Markdown ────────────────────────────────────────────────────────────
+  // Assistant-written text pasted into chat arrives full of markup, and a
+  // speech engine reads it literally ("asterisk asterisk important"). These
+  // strip the markup and keep the words. Order matters — see stripMarkdown.
+
+  // ```lang ... ``` — drop the fences, keep the code's text. These
+  // line-level patterns swallow their own line break, or removing them
+  // leaves a blank line behind.
+  static final _fence = RegExp(r'^[ \t]*```[^\n]*\r?\n?', multiLine: true);
+  // ![alt](url) before [text](url), or the leading ! is orphaned.
+  static final _mdImage = RegExp(r'!\[([^\]]*)\]\([^)]*\)');
+  static final _mdLink = RegExp(r'\[([^\]]+)\]\((?:[^)]*)\)');
+  // [text][ref] and bare [text] reference-style links.
+  static final _mdRefLink = RegExp(r'\[([^\]]+)\]\[[^\]]*\]');
+  // Emphasis: ***x*** / **x** / *x* / ___x___ / __x__ / _x_ / ~~x~~.
+  // Underscores require a word boundary so snake_case survives intact.
+  static final _mdStars = RegExp(r'(\*{1,3})(\S(?:.*?\S)?)\1', dotAll: true);
+  static final _mdUnders = RegExp(r'(?<![A-Za-z0-9_])(_{1,3})(\S(?:.*?\S)?)\1(?![A-Za-z0-9_])', dotAll: true);
+  static final _mdStrike = RegExp(r'~~(.+?)~~', dotAll: true);
+  static final _mdInlineCode = RegExp(r'`([^`\n]+)`');
+  // Leading block markers, per line.
+  static final _mdHeading = RegExp(r'^[ \t]*#{1,6}[ \t]+', multiLine: true);
+  static final _mdQuote = RegExp(r'^[ \t]*>[ \t]?', multiLine: true);
+  // Bullets go (they read as "dash"); numbers stay, they carry meaning.
+  static final _mdBullet = RegExp(r'^[ \t]*[-*+][ \t]+', multiLine: true);
+  static final _mdRule =
+      RegExp(r'^[ \t]*(?:[-*_][ \t]*){3,}$\r?\n?', multiLine: true);
+  // |---|:--:| separator rows, then the remaining cell pipes.
+  static final _mdTableSep = RegExp(
+    r'^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)+\|?[ \t]*$\r?\n?',
+    multiLine: true,
+  );
+  static final _mdTableCell = RegExp(r'[ \t]*\|[ \t]*');
+  static final _htmlTag = RegExp(r'</?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?/?>');
+  static final _mdEscape = RegExp(r'\\([\\`*_{}\[\]()#+\-.!~>|])');
+  // Sentinel used to hide escaped punctuation from the emphasis patterns.
+  static final _mdRestore = RegExp('\u0000(\\d+)\u0001');
+
+  /// Removes markdown markup while keeping the words. Not a parser — a
+  /// best-effort cleaner aimed at what actually turns up in chat messages.
+  static String stripMarkdown(String input) {
+    // Escapes are handled first, but the character has to be hidden rather
+    // than unescaped: turning `\*` into `*` here would just feed the
+    // emphasis patterns a delimiter the author explicitly escaped.
+    final hidden = input.replaceAllMapped(
+      _mdEscape,
+      (m) => '\u0000${m[1]!.codeUnitAt(0)}\u0001',
+    );
+
+    final stripped = hidden
+        // Fences first so their contents are treated as ordinary text.
+        .replaceAll(_fence, '')
+        .replaceAll(_mdRule, '')
+        .replaceAll(_mdTableSep, '')
+        .replaceAllMapped(_mdImage, (m) => m[1] ?? '')
+        .replaceAllMapped(_mdLink, (m) => m[1]!)
+        .replaceAllMapped(_mdRefLink, (m) => m[1]!)
+        .replaceAll(_mdHeading, '')
+        .replaceAll(_mdQuote, '')
+        .replaceAll(_mdBullet, '')
+        .replaceAllMapped(_mdStrike, (m) => m[1]!)
+        .replaceAllMapped(_mdStars, (m) => m[2]!)
+        .replaceAllMapped(_mdUnders, (m) => m[2]!)
+        .replaceAllMapped(_mdInlineCode, (m) => m[1]!)
+        .replaceAll(_htmlTag, '')
+        // Table cells become commas so the row still reads as a list.
+        .replaceAll(_mdTableCell, ', ');
+
+    return stripped.replaceAllMapped(
+      _mdRestore,
+      (m) => String.fromCharCode(int.parse(m[1]!)),
+    );
+  }
+
   static final _repeatPunct = RegExp(r'([!?.,])\1+');
 
   // Letters only: the plan's \w version would rewrite "1,000,000" → "1,00".
@@ -36,8 +110,9 @@ class TextSanitizer {
   static final _hSpace = RegExp(r'[ \t\r]+');
   static final _vSpace = RegExp(r'[ \t]*\n[ \t\n]*');
 
-  static String clean(String raw) => raw
-      .replaceAll(_waHeader, '')
+  static String clean(String raw) => stripMarkdown(raw.replaceAll(_waHeader, ''))
+      // After markdown, so [text](url) has already yielded its label and
+      // only genuinely bare URLs are left to announce.
       .replaceAll(_url, ' link ')
       .replaceAll(_emoji, ' ')
       .replaceAllMapped(_repeatPunct, (m) => m[1]!) // "WHY!!!!" -> "WHY!"
