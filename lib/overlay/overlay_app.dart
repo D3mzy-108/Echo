@@ -59,9 +59,8 @@ class OverlayRoot extends ConsumerWidget {
             PanelState.intercept => InterceptPanel(
                 key: ValueKey('intercept-${ui.grabSession}'),
               ),
-            PanelState.dashboard => const DashboardBar(
-                key: ValueKey('dashboard'),
-              ),
+            PanelState.caption => const CaptionRow(key: ValueKey('caption')),
+            PanelState.lyrics => const LyricsPanel(key: ValueKey('lyrics')),
           };
     return Material(
       type: MaterialType.transparency,
@@ -121,7 +120,7 @@ class _GhostBubbleState extends ConsumerState<GhostBubble> {
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => _wake(),
         onTapCancel: _wake, // a drag also counts as interaction
-        onTap: () => ref.read(overlayControllerProvider.notifier).tapGhost(),
+        onTap: () => ref.read(overlayControllerProvider.notifier).tapBubble(),
         child: AnimatedOpacity(
           opacity: compact ? 0.4 : 1.0,
           duration: const Duration(milliseconds: 200),
@@ -402,124 +401,365 @@ class _InterceptPanelState extends ConsumerState<InterceptPanel> {
   }
 }
 
-/// State 3 — the dashboard. Sentence progress, a 2px ambient progress line,
-/// pause/resume and stop. The window is back on pass-through flags, so
-/// WhatsApp scrolls underneath while this plays.
-class DashboardBar extends ConsumerWidget {
-  const DashboardBar({super.key});
+
+/// State 3 — reading, glanceable. The bubble comes back, with a caption
+/// pill beside it showing the sentence being spoken. The pill hangs off the
+/// bubble's inward side so it never runs off the screen edge.
+class CaptionRow extends ConsumerWidget {
+  const CaptionRow({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ui = ref.watch(overlayControllerProvider);
     final notifier = ref.read(overlayControllerProvider.notifier);
-
-    final noVoice = ui.play == PlayState.noVoice;
-    final playing = ui.play == PlayState.playing;
-    final total = ui.chunkCount == 0 ? 1 : ui.chunkCount;
-    final current = (ui.chunkIndex + 1).clamp(1, total);
-
-    return Container(
-      margin: const EdgeInsets.all(8),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-      decoration: BoxDecoration(
-        color: EchoTokens.surface,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: EchoTokens.shadow,
+    final bubble = _CaptionBubble(onTap: notifier.tapBubble);
+    final pill = Expanded(
+      child: _CaptionPill(
+        line: ui.chunkIndex < ui.lines.length ? ui.lines[ui.chunkIndex] : '',
+        index: ui.chunkIndex,
+        paused: ui.play == PlayState.paused,
+        alignRight: ui.bubbleOnLeft,
+        onTap: notifier.openLyrics,
       ),
-      child: noVoice
-          ? Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'No voice data installed',
-                    style:
-                        TextStyle(color: EchoTokens.text, fontSize: 13),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => notifier.installVoiceData(),
-                  child: const Text(
-                    'Install voices',
-                    style: TextStyle(color: EchoTokens.accent),
-                  ),
-                ),
-              ],
-            )
-          : Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '$current of $total',
-                        style: const TextStyle(
-                          color: EchoTokens.secondary,
-                          fontSize: 13,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    _RoundIcon(
-                      label: playing ? 'Pause' : 'Resume',
-                      icon: playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      onTap: () =>
-                          playing ? notifier.pause() : notifier.resume(),
-                    ),
-                    const SizedBox(width: 8),
-                    _RoundIcon(
-                      label: 'Stop',
-                      icon: Icons.stop_rounded,
-                      onTap: () => notifier.stopReading(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(1),
-                  child: LinearProgressIndicator(
-                    value: ui.chunkIndex / total,
-                    minHeight: 2,
-                    color: EchoTokens.accent.withValues(alpha: 0.7),
-                    backgroundColor: EchoTokens.canvas,
-                  ),
-                ),
-              ],
-            ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+      child: Row(
+        // Bubble against its own edge, caption growing inward.
+        children: ui.bubbleOnLeft ? [bubble, pill] : [pill, bubble],
+      ),
     );
   }
 }
 
-class _RoundIcon extends StatelessWidget {
-  const _RoundIcon({
+class _CaptionBubble extends StatelessWidget {
+  const _CaptionBubble({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: 64,
+        height: 64,
+        decoration: const BoxDecoration(
+          color: EchoTokens.surface,
+          shape: BoxShape.circle,
+          boxShadow: EchoTokens.shadow,
+        ),
+        child: const Icon(Icons.graphic_eq, color: EchoTokens.accent, size: 28),
+      ),
+    );
+  }
+}
+
+/// Caption text, changing sentence by sentence. Each new line rises into
+/// place as the old one falls away, so it reads as scrolling rather than
+/// snapping between two static strings.
+class _CaptionPill extends StatelessWidget {
+  const _CaptionPill({
+    required this.line,
+    required this.index,
+    required this.paused,
+    required this.alignRight,
+    required this.onTap,
+  });
+
+  final String line;
+  final int index;
+  final bool paused;
+  final bool alignRight;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        margin: EdgeInsets.only(left: alignRight ? 8 : 0, right: alignRight ? 0 : 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          // Translucent rather than solid, with a faint lit edge — the
+          // glass read, without a blur that would have nothing to sample
+          // (the window is transparent; the apps behind are not ours).
+          color: const Color(0xB8101418),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0x24FFFFFF)),
+          boxShadow: const [
+            BoxShadow(
+              blurRadius: 18,
+              spreadRadius: -6,
+              color: Color(0x40000000),
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
+        child: ClipRect(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 320),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            layoutBuilder: (current, previous) => Stack(
+              alignment: alignRight ? Alignment.centerRight : Alignment.centerLeft,
+              children: [...previous, if (current != null) current],
+            ),
+            transitionBuilder: (child, animation) {
+              final isIncoming = animation.status != AnimationStatus.reverse;
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  // In from below, out through the top: the eye reads that
+                  // as the text scrolling upward.
+                  position: Tween<Offset>(
+                    begin: Offset(0, isIncoming ? 0.75 : -0.75),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            child: Text(
+              line.isEmpty ? '…' : line,
+              key: ValueKey(index),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: alignRight ? TextAlign.right : TextAlign.left,
+              style: TextStyle(
+                color: paused ? const Color(0x99FFFFFF) : Colors.white,
+                fontSize: 13.5,
+                height: 1.35,
+                decoration: TextDecoration.none,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// State 4 — reading, expanded. The whole message line by line, locked to
+/// whatever is being spoken. Tap a line to jump back to it; the transport
+/// sits at the bottom so it stays reachable one-handed.
+class LyricsPanel extends ConsumerStatefulWidget {
+  const LyricsPanel({super.key});
+
+  @override
+  ConsumerState<LyricsPanel> createState() => _LyricsPanelState();
+}
+
+class _LyricsPanelState extends ConsumerState<LyricsPanel> {
+  final _scroll = ScrollController();
+  final _keys = <int, GlobalKey>{};
+  int _lastCentred = -1;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Keeps the spoken line parked just above centre. Called after layout,
+  /// because the key's context only exists once the line has been built.
+  void _centreOn(int index) {
+    if (index == _lastCentred) return;
+    _lastCentred = index;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _keys[index]?.currentContext;
+      if (ctx == null || !mounted) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.35,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ui = ref.watch(overlayControllerProvider);
+    final notifier = ref.read(overlayControllerProvider.notifier);
+    final playing = ui.play == PlayState.playing;
+    _centreOn(ui.chunkIndex);
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) notifier.closeLyrics();
+      },
+      child: Stack(
+        children: [
+          // Tapping away collapses back to the caption pill; playback is
+          // untouched by how much of it you are looking at.
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: notifier.closeLyrics,
+              child: const ColoredBox(color: Color(0xF20B1220)),
+            ),
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(26, 40, 26, 28),
+                    itemCount: ui.lines.length,
+                    itemBuilder: (context, i) {
+                      final isCurrent = i == ui.chunkIndex;
+                      final isPast = i < ui.chunkIndex;
+                      final key = _keys.putIfAbsent(i, GlobalKey.new);
+                      return GestureDetector(
+                        key: key,
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => notifier.seekToLine(i),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 260),
+                          curve: Curves.easeOut,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 260),
+                            curve: Curves.easeOut,
+                            style: TextStyle(
+                              color: isCurrent
+                                  ? Colors.white
+                                  : isPast
+                                      ? const Color(0x5CFFFFFF)
+                                      : const Color(0x8AFFFFFF),
+                              fontSize: isCurrent ? 25 : 21,
+                              height: 1.34,
+                              fontWeight:
+                                  isCurrent ? FontWeight.w700 : FontWeight.w600,
+                              decoration: TextDecoration.none,
+                            ),
+                            child: Text(ui.lines[i]),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                _LyricsTransport(
+                  playing: playing,
+                  onToggle: () => playing ? notifier.pause() : notifier.resume(),
+                  onStop: notifier.stopReading,
+                  progress: ui.chunkCount == 0
+                      ? 0
+                      : ui.chunkIndex / ui.chunkCount,
+                  label: ui.chunkCount == 0
+                      ? ''
+                      : '${(ui.chunkIndex + 1).clamp(1, ui.chunkCount)}'
+                          ' of ${ui.chunkCount}',
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LyricsTransport extends StatelessWidget {
+  const _LyricsTransport({
+    required this.playing,
+    required this.onToggle,
+    required this.onStop,
+    required this.progress,
+    required this.label,
+  });
+
+  final bool playing;
+  final VoidCallback onToggle;
+  final VoidCallback onStop;
+  final double progress;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, 6, 26, 26),
+      child: Column(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 3,
+              color: EchoTokens.accent,
+              backgroundColor: const Color(0x1FFFFFFF),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Color(0x8AFFFFFF),
+                  fontSize: 13,
+                  decoration: TextDecoration.none,
+                ),
+              ),
+              const Spacer(),
+              _LyricsButton(
+                label: playing ? 'Pause' : 'Resume',
+                icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                onTap: onToggle,
+                filled: true,
+              ),
+              const SizedBox(width: 12),
+              _LyricsButton(
+                label: 'Stop',
+                icon: Icons.stop_rounded,
+                onTap: onStop,
+                filled: false,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LyricsButton extends StatelessWidget {
+  const _LyricsButton({
     required this.label,
     required this.icon,
     required this.onTap,
+    required this.filled,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback onTap;
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       label: label,
       button: true,
-      child: InkWell(
-        customBorder: const CircleBorder(),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          width: 36,
-          height: 36,
-          decoration: const BoxDecoration(
-            color: EchoTokens.canvas,
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            color: filled ? EchoTokens.accent : const Color(0x1FFFFFFF),
             shape: BoxShape.circle,
           ),
-          child: Icon(icon, size: 22, color: EchoTokens.accent),
+          child: Icon(icon, size: 27, color: Colors.white),
         ),
       ),
     );

@@ -9,7 +9,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/text_pipeline.dart';
 import 'tts_controller.dart';
 
-enum PanelState { ghost, intercept, dashboard }
+/// ghost      — idle bubble
+/// intercept  — review/edit the grabbed text before reading
+/// caption    — reading: bubble plus a caption pill showing the sentence
+/// lyrics     — reading, expanded: the whole message, tap a line to jump
+enum PanelState { ghost, intercept, caption, lyrics }
 
 /// Window sizes in dp (the plugin converts natively). Ghost and dashboard
 /// stay tight to their content: a large transparent window swallows taps in
@@ -25,7 +29,10 @@ class OverlayWindows {
   /// larger than what is drawn still swallows taps meant for WhatsApp.
   static const ghost = (w: 96, h: 96);
   static const ghostCompact = (w: 60, h: 60);
-  static const dashboard = (w: 320, h: 96);
+
+  /// Bubble plus caption pill. Wide enough for a readable line, short
+  /// enough that it never becomes the bar it replaced.
+  static const caption = (w: 330, h: 96);
 
   /// Max size of the intercept panel widget inside the fullscreen window.
   static const panel = (w: 340.0, h: 480.0);
@@ -42,6 +49,8 @@ class OverlayUiState {
     this.grabSession = 0,
     this.ghostCompact = false,
     this.transitioning = false,
+    this.bubbleOnLeft = false,
+    this.lines = const [],
   });
 
   final PanelState panel;
@@ -65,6 +74,13 @@ class OverlayUiState {
   /// about to change size lands in the wrong place for a frame or two.
   final bool transitioning;
 
+  /// Which screen edge the bubble is parked against. The caption pill hangs
+  /// off the opposite side so it always grows inward, never off-screen.
+  final bool bubbleOnLeft;
+
+  /// The sentences of the message being read, for the caption and lyrics.
+  final List<String> lines;
+
   OverlayUiState copyWith({
     PanelState? panel,
     PlayState? play,
@@ -75,6 +91,8 @@ class OverlayUiState {
     int? grabSession,
     bool? ghostCompact,
     bool? transitioning,
+    bool? bubbleOnLeft,
+    List<String>? lines,
   }) {
     return OverlayUiState(
       panel: panel ?? this.panel,
@@ -86,6 +104,8 @@ class OverlayUiState {
       grabSession: grabSession ?? this.grabSession,
       ghostCompact: ghostCompact ?? this.ghostCompact,
       transitioning: transitioning ?? this.transitioning,
+      bubbleOnLeft: bubbleOnLeft ?? this.bubbleOnLeft,
+      lines: lines ?? this.lines,
     );
   }
 }
@@ -177,6 +197,78 @@ class OverlayController extends Notifier<OverlayUiState> {
     );
   }
 
+  /// The bubble is present in both the idle and the reading states, so what
+  /// a tap means depends on which one we are in.
+  Future<void> tapBubble() {
+    if (state.panel == PanelState.caption) return openLyrics();
+    return tapGhost();
+  }
+
+  /// Reading, expanded: the whole message with the current line locked in
+  /// view. Fullscreen for the same reason the intercept panel is — Flutter
+  /// lays it out, so it cannot spill off an edge.
+  Future<void> openLyrics() => _serialize(() async {
+        if (state.panel != PanelState.caption) return;
+        final screen = _screenDp();
+        state = state.copyWith(transitioning: true);
+        // Go back to the ghost's size and anchor first, then expand from
+        // there. Expanding straight out of the caption window inherited its
+        // offset and left the fullscreen window hanging off the top with an
+        // unpainted strip along the bottom; the intercept path works
+        // precisely because it expands from the small window.
+        await FlutterOverlayWindow.resizeOverlay(
+          OverlayWindows.ghost.w,
+          OverlayWindows.ghost.h,
+          false,
+        );
+        await FlutterOverlayWindow.moveOverlay(const OverlayPosition(0, 0));
+        await FlutterOverlayWindow.resizeOverlay(screen.w, screen.h, false);
+        await FlutterOverlayWindow.moveOverlay(const OverlayPosition(0, 0));
+        await FlutterOverlayWindow.updateFlag(OverlayFlag.focusPointer);
+        state = state.copyWith(
+          panel: PanelState.lyrics,
+          transitioning: false,
+        );
+      });
+
+  /// Back from the lyrics view to the caption pill. Playback is untouched —
+  /// this is purely how much of it you are looking at.
+  Future<void> closeLyrics() => _serialize(() async {
+        if (state.panel != PanelState.lyrics) return;
+        state = state.copyWith(transitioning: true);
+        await Future.delayed(const Duration(milliseconds: 180));
+        await _enterCaptionWindow();
+        state = state.copyWith(
+          panel: PanelState.caption,
+          transitioning: false,
+        );
+      });
+
+  /// Sizes and anchors the window for the bubble + caption pill, and works
+  /// out which edge the bubble is on so the pill can hang off the inward
+  /// side rather than off the screen.
+  Future<void> _enterCaptionWindow() async {
+    final screen = _screenDp();
+    var onLeft = state.bubbleOnLeft;
+    try {
+      final pos = await FlutterOverlayWindow.getOverlayPosition();
+      // The window is gravity-anchored to the right edge, so x is an offset
+      // measured leftward from that edge: ~0 means parked right, and about
+      // -(screenWidth - bubbleWidth) means parked left. Midpoint decides.
+      onLeft = pos.x < -(screen.w / 2);
+      _log('caption anchor x=${pos.x} screenW=${screen.w} onLeft=$onLeft');
+    } catch (_) {}
+    await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
+    await FlutterOverlayWindow.resizeOverlay(
+      OverlayWindows.caption.w,
+      OverlayWindows.caption.h,
+      true,
+    );
+    final anchor = _ghostAnchor;
+    if (anchor != null) await FlutterOverlayWindow.moveOverlay(anchor);
+    state = state.copyWith(bubbleOnLeft: onLeft);
+  }
+
   Future<void> tapGhost() => _serialize(() async {
         // Re-checked inside the queue: by the time a tap that arrived
         // mid-collapse gets its turn, the state may have moved on.
@@ -200,11 +292,13 @@ class OverlayController extends Notifier<OverlayUiState> {
         // fullscreen window is immune to that, and the surrounding scrim
         // becomes the tap-outside dismiss target.
         //
-        // Resize *then* move: resizing re-anchors the window against its
-        // gravity, so moving first leaves a fullscreen window still hanging
-        // off wherever the bubble was parked.
+        // Reset the anchor, resize, reset again. Resizing re-anchors the
+        // window against its gravity, and a stale offset going in leaves
+        // the fullscreen window hanging off an edge with an unpainted strip
+        // along the opposite one.
         final screen = _screenDp();
         state = state.copyWith(transitioning: true);
+        await FlutterOverlayWindow.moveOverlay(const OverlayPosition(0, 0));
         await FlutterOverlayWindow.resizeOverlay(screen.w, screen.h, false);
         await FlutterOverlayWindow.moveOverlay(const OverlayPosition(0, 0));
 
@@ -261,25 +355,16 @@ class OverlayController extends Notifier<OverlayUiState> {
 
     _cancelIdle();
     await _serialize(() async {
-      // Panel fades out first (M7 sequencing), then the window shrinks
-      // under cover of an empty frame, then the bar appears in place.
+      // Panel fades out first (M7 sequencing), then the window resizes
+      // under cover of an empty frame, then the bubble + pill appear.
       state = state.copyWith(transitioning: true);
       await Future.delayed(const Duration(milliseconds: 180));
-      await FlutterOverlayWindow.updateFlag(OverlayFlag.defaultFlag);
-      await FlutterOverlayWindow.resizeOverlay(
-        OverlayWindows.dashboard.w,
-        OverlayWindows.dashboard.h,
-        false,
-      );
-      // The intercept left the window at the origin, which puts the bar
-      // under the status bar. Put it back near where the bubble was —
-      // that's where the user is already looking.
-      final anchor = _ghostAnchor;
-      if (anchor != null) await FlutterOverlayWindow.moveOverlay(anchor);
+      await _enterCaptionWindow();
       state = state.copyWith(
-        panel: PanelState.dashboard,
+        panel: PanelState.caption,
         chunkIndex: startAt,
         chunkCount: prepared.chunks.length,
+        lines: prepared.chunks,
         transitioning: false,
       );
     });
@@ -301,6 +386,13 @@ class OverlayController extends Notifier<OverlayUiState> {
       case 'previous':
         unawaited(tts.seekTo(tts.chunkIndex - 1));
     }
+  }
+
+  /// Tap-to-backtrack from the lyrics view. Keeps the panel open — the
+  /// point is usually "I missed that, say it again", not "I'm done here".
+  Future<void> seekToLine(int index) async {
+    await tts.seekTo(index);
+    if (state.panel == PanelState.lyrics) _cancelIdle();
   }
 
   Future<void> pause() async {
@@ -456,8 +548,10 @@ class OverlayController extends Notifier<OverlayUiState> {
     _log('playback complete');
     unawaited(_clearCursor());
     Future.delayed(const Duration(milliseconds: 1200), () {
-      if (state.panel == PanelState.dashboard &&
-          tts.state == PlayState.idle) {
+      final reading = state.panel == PanelState.caption ||
+          state.panel == PanelState.lyrics;
+      if (reading && tts.state == PlayState.idle) {
+        state = state.copyWith(lines: const []);
         unawaited(collapseToGhost());
       }
     });
