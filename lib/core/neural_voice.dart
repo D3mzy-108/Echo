@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:echo_native/echo_native.dart';
-import 'package:flutter/services.dart';
+import 'package:echo_neural_tts/echo_neural_tts.dart';
 
 /// A downloadable on-device neural voice (Piper VITS, run by sherpa-onnx).
 ///
@@ -91,9 +91,6 @@ class InstallProgress {
 
 /// Downloads and unpacks neural voices into app-private storage.
 class NeuralVoiceStore {
-  NeuralVoiceStore._();
-
-  static const _install = MethodChannel('echo/install');
 
   static Future<String?> _root() async {
     final dir = await EchoNative.filesDir();
@@ -170,10 +167,10 @@ class NeuralVoiceStore {
 
     onProgress?.call(const InstallProgress(InstallStage.extracting));
     try {
-      await _install.invokeMethod<bool>('extractTarBz2', {
-        'archive': archivePath,
-        'destDir': root,
-      });
+      await NeuralTtsPlatform.extractTarBz2(
+        archive: archivePath,
+        destDir: root,
+      );
     } finally {
       // ~64MB of archive is not worth keeping around either way.
       if (await archive.exists()) {

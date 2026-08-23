@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:echo_native/echo_native.dart';
+import 'package:echo_neural_tts/echo_neural_tts.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import '../core/neural_voice.dart';
@@ -70,16 +70,16 @@ class NeuralTts {
       final audio = tts.generate(text: text, sid: 0, speed: speed);
       if (audio.samples.isEmpty) return null;
       if (audio.sampleRate > 0) _sampleRate = audio.sampleRate;
-      return EchoNative.floatsToPcm16(audio.samples);
+      return NeuralTtsPlatform.floatsToPcm16(audio.samples);
     } catch (_) {
       return null;
     }
   }
 
   /// Completes when the audio has finished; false if [stop] cut it short.
-  Future<bool> play(Uint8List pcm) => EchoNative.pcmPlay(pcm, _sampleRate);
+  Future<bool> play(Uint8List pcm) => NeuralTtsPlatform.pcmPlay(pcm, _sampleRate);
 
-  Future<void> stop() => EchoNative.pcmStop();
+  Future<void> stop() => NeuralTtsPlatform.pcmStop();
 
   void dispose() {
     _tts?.free();

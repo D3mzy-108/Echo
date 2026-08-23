@@ -18,7 +18,7 @@ val keystoreProperties = Properties().apply {
 android {
     namespace = "com.app.echo"
     compileSdk = maxOf(flutter.compileSdkVersion, 36)
-    ndkVersion = "27.0.12077973" // highest version required across plugins
+    ndkVersion = "28.2.13676358" // highest version required across plugins
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -67,12 +67,6 @@ android {
             isShrinkResources = false
         }
     }
-}
-
-dependencies {
-    // Streaming tar.bz2 extraction for downloaded voice models. Moves into
-    // the echo_neural_tts package in M2.
-    implementation("org.apache.commons:commons-compress:1.27.1")
 }
 
 flutter {

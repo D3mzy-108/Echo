@@ -1,0 +1,29 @@
+name: echo_neural_tts
+description: >-
+  On-device neural text-to-speech for Flutter: a downloadable voice store
+  (catalogue, download, native archive extraction, verification) and a
+  sherpa-onnx synthesis engine with sample-accurate PCM playback.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.8.1
+  flutter: ">=3.3.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  path_provider: ^2.1.5
+  sherpa_onnx: ^1.13.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.demilade.echo_neural_tts
+        pluginClass: EchoNeuralTtsPlugin

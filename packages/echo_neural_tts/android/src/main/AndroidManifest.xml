@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Voice models are downloaded from a release host. The host app needs
+         this too; a library manifest merge does not grant it on its own if
+         the app strips it. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+</manifest>

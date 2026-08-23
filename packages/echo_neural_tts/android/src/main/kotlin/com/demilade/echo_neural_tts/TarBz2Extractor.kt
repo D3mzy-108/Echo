@@ -1,8 +1,7 @@
-package com.app.echo
+package com.demilade.echo_neural_tts
 
 import android.os.Handler
 import android.os.Looper
-import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
@@ -20,29 +19,11 @@ import java.util.concurrent.Executors
  * peaks near 140MB and gets the app killed on the budget phones this is
  * aimed at. Streaming keeps it to a fixed buffer.
  */
-object NeuralInstaller {
+internal object TarBz2Extractor {
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    fun register(engine: FlutterEngine) {
-        MethodChannel(engine.dartExecutor.binaryMessenger, "echo/install")
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "extractTarBz2" -> {
-                        val archive = call.argument<String>("archive")
-                        val destDir = call.argument<String>("destDir")
-                        if (archive == null || destDir == null) {
-                            result.error("args", "archive and destDir required", null)
-                        } else {
-                            extractAsync(archive, destDir, result)
-                        }
-                    }
-                    else -> result.notImplemented()
-                }
-            }
-    }
-
-    private fun extractAsync(archive: String, destDir: String, result: MethodChannel.Result) {
+    fun extractAsync(archive: String, destDir: String, result: MethodChannel.Result) {
         exec.execute {
             try {
                 val root = File(destDir)
