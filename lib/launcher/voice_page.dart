@@ -1,10 +1,10 @@
 import 'package:echo_native/echo_native.dart';
+import 'package:echo_neural_tts/echo_neural_tts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-import '../core/neural_voice.dart';
 import '../core/voice_settings.dart';
-import '../overlay/neural_tts.dart';
+import '../core/voice_store.dart';
 
 /// Lets the user hear and choose a voice. Two sections: whatever Android
 /// already has (instant, free, quality varies enormously by device) and the
@@ -29,6 +29,7 @@ class _VoicePageState extends State<VoicePage> {
   String? _previewing;
 
   final NeuralTts _neuralPreview = NeuralTts();
+  final NeuralVoiceStore _voices = createVoiceStore();
   final Set<String> _installed = {};
   String? _busyVoiceId;
   InstallProgress? _progress;
@@ -60,8 +61,8 @@ class _VoicePageState extends State<VoicePage> {
       grouped.putIfAbsent(v.locale.replaceAll('_', '-'), () => []).add(v);
     }
     final installed = <String>{};
-    for (final v in kNeuralVoices) {
-      if (await NeuralVoiceStore.isInstalled(v)) installed.add(v.id);
+    for (final v in _voices.catalogue) {
+      if (await _voices.isInstalled(v)) installed.add(v.id);
     }
     if (!mounted) return;
     setState(() {
@@ -83,7 +84,7 @@ class _VoicePageState extends State<VoicePage> {
       _progress = const InstallProgress(InstallStage.downloading, 0);
     });
     try {
-      await NeuralVoiceStore.install(
+      await _voices.install(
         voice,
         onProgress: (p) {
           if (mounted) setState(() => _progress = p);
@@ -107,7 +108,7 @@ class _VoicePageState extends State<VoicePage> {
   }
 
   Future<void> _removeNeural(NeuralVoice voice) async {
-    await NeuralVoiceStore.remove(voice);
+    await _voices.remove(voice);
     if (!mounted) return;
     setState(() => _installed.remove(voice.id));
     // Selecting it is no longer possible; fall back to the system voice.
@@ -134,7 +135,8 @@ class _VoicePageState extends State<VoicePage> {
     try {
       await _preview.stop();
       await _neuralPreview.stop();
-      if (await _neuralPreview.load(voice)) {
+      final paths = await _voices.pathsFor(voice);
+      if (paths != null && await _neuralPreview.load(paths)) {
         final pcm = _neuralPreview.synthesize(
           _sample,
           speed: (_settings.rate / 0.5).clamp(0.4, 2.0),
@@ -355,7 +357,7 @@ class _VoicePageState extends State<VoicePage> {
           ),
         ),
       ],
-      ...kNeuralVoices.map(_neuralTile),
+      ..._voices.catalogue.map(_neuralTile),
     ];
   }
 

@@ -1,110 +1,67 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:echo_native/echo_native.dart';
-import 'package:echo_neural_tts/echo_neural_tts.dart';
+import 'package:path_provider/path_provider.dart';
 
-/// A downloadable on-device neural voice (Piper VITS, run by sherpa-onnx).
-///
-/// Every one of these is ~64MB to download and ~78MB on disk, because the
-/// archive carries espeak-ng's pronunciation data alongside the model. The
-/// quality tier barely moves the size, so only medium-quality voices are
-/// offered.
-class NeuralVoice {
-  const NeuralVoice({
-    required this.id,
-    required this.name,
-    required this.accent,
-    required this.downloadBytes,
-  });
-
-  /// sherpa-onnx model id, e.g. `vits-piper-en_US-amy-medium`. Doubles as
-  /// the directory name inside the archive.
-  final String id;
-  final String name;
-  final String accent;
-  final int downloadBytes;
-
-  /// Overridable so a mirror (or a local server, when testing) can be used
-  /// without touching this file:
-  /// `--dart-define=ECHO_MODEL_BASE=http://127.0.0.1:8770`
-  static const _releaseBase = String.fromEnvironment(
-    'ECHO_MODEL_BASE',
-    defaultValue:
-        'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models',
-  );
-
-  String get url => '$_releaseBase/$id.tar.bz2';
-
-  /// Archives name the model after the voice minus the framework prefix:
-  /// `vits-piper-en_US-amy-medium` → `en_US-amy-medium.onnx`.
-  String get modelFileName => '${id.replaceFirst('vits-piper-', '')}.onnx';
-
-  String get downloadLabel =>
-      '${(downloadBytes / (1024 * 1024)).round()} MB download';
-}
-
-/// Sizes are the real Content-Length of each release asset.
-const List<NeuralVoice> kNeuralVoices = [
-  NeuralVoice(
-    id: 'vits-piper-en_US-amy-medium',
-    name: 'Amy',
-    accent: 'American English',
-    downloadBytes: 67200000,
-  ),
-  NeuralVoice(
-    id: 'vits-piper-en_US-lessac-medium',
-    name: 'Lessac',
-    accent: 'American English',
-    downloadBytes: 67100000,
-  ),
-  NeuralVoice(
-    id: 'vits-piper-en_GB-alba-medium',
-    name: 'Alba',
-    accent: 'British English',
-    downloadBytes: 67100000,
-  ),
-];
-
-/// Resolved on-disk locations for an installed voice.
-class NeuralVoicePaths {
-  const NeuralVoicePaths({
-    required this.model,
-    required this.tokens,
-    required this.dataDir,
-  });
-
-  final String model;
-  final String tokens;
-  final String dataDir;
-}
-
-enum InstallStage { downloading, extracting, done }
-
-class InstallProgress {
-  const InstallProgress(this.stage, [this.fraction]);
-  final InstallStage stage;
-
-  /// 0..1 while downloading; null when the stage has no measurable progress.
-  final double? fraction;
-}
+import 'catalogue.dart';
+import 'platform.dart';
+import 'voice.dart';
 
 /// Downloads and unpacks neural voices into app-private storage.
+///
+/// Deliberately imports no `sherpa_onnx`: an app can depend on this half
+/// alone, and the boundary is asserted by a test so it stays that way.
+///
+/// Voices land at `<root>/<subdirectory>/<voice id>/`.
 class NeuralVoiceStore {
+  NeuralVoiceStore({
+    required this.catalogue,
+    this.baseUrl = kSherpaTtsModelBase,
+    this.subdirectory = 'voices',
+    Future<String?> Function()? rootResolver,
+  }) : _rootResolver = rootResolver ?? _defaultRoot;
 
-  static Future<String?> _root() async {
-    final dir = await EchoNative.filesDir();
-    return dir == null ? null : '$dir/voices';
+  /// The voices this app offers. Supplied by the app, not by the package —
+  /// otherwise adding a voice would mean releasing the package.
+  final List<NeuralVoice> catalogue;
+
+  /// Release host. Assets are read as `$baseUrl/<id>.tar.bz2`.
+  final String baseUrl;
+
+  /// Folder under the storage root that holds installed voices.
+  final String subdirectory;
+
+  final Future<String?> Function() _rootResolver;
+
+  /// `path_provider` is channel-based, so it is dead inside a service-hosted
+  /// Flutter engine. Apps with a background engine should pass their own
+  /// `rootResolver` instead of relying on this.
+  static Future<String?> _defaultRoot() async =>
+      (await getApplicationSupportDirectory()).path;
+
+  NeuralVoice? byId(String? id) {
+    if (id == null) return null;
+    for (final v in catalogue) {
+      if (v.id == id) return v;
+    }
+    return null;
   }
 
-  static Future<String?> directoryFor(NeuralVoice voice) async {
+  String urlFor(NeuralVoice voice) => '$baseUrl/${voice.id}.tar.bz2';
+
+  Future<String?> _root() async {
+    final dir = await _rootResolver();
+    return dir == null ? null : '$dir/$subdirectory';
+  }
+
+  Future<String?> directoryFor(NeuralVoice voice) async {
     final root = await _root();
     return root == null ? null : '$root/${voice.id}';
   }
 
   /// A voice counts as installed only if all three pieces sherpa needs are
   /// present — a half-finished extraction must not look usable.
-  static Future<NeuralVoicePaths?> pathsFor(NeuralVoice voice) async {
+  Future<NeuralVoicePaths?> pathsFor(NeuralVoice voice) async {
     final dir = await directoryFor(voice);
     if (dir == null) return null;
     final paths = NeuralVoicePaths(
@@ -118,12 +75,12 @@ class NeuralVoiceStore {
     return ok ? paths : null;
   }
 
-  static Future<bool> isInstalled(NeuralVoice voice) async =>
+  Future<bool> isInstalled(NeuralVoice voice) async =>
       await pathsFor(voice) != null;
 
   /// Downloads the archive, unpacks it natively, then deletes the archive.
   /// Throws on failure; the caller shows the message.
-  static Future<void> install(
+  Future<void> install(
     NeuralVoice voice, {
     void Function(InstallProgress)? onProgress,
   }) async {
@@ -137,7 +94,7 @@ class NeuralVoiceStore {
     onProgress?.call(const InstallProgress(InstallStage.downloading, 0));
     final client = HttpClient();
     try {
-      final request = await client.getUrl(Uri.parse(voice.url));
+      final request = await client.getUrl(Uri.parse(urlFor(voice)));
       final response = await request.close();
       if (response.statusCode != 200) {
         throw Exception('Download failed (${response.statusCode})');
@@ -184,15 +141,15 @@ class NeuralVoiceStore {
     onProgress?.call(const InstallProgress(InstallStage.done, 1));
   }
 
-  static Future<void> remove(NeuralVoice voice) async {
+  Future<void> remove(NeuralVoice voice) async {
     final dir = await directoryFor(voice);
     if (dir == null) return;
     final d = Directory(dir);
     if (await d.exists()) await d.delete(recursive: true);
   }
 
-  /// Bytes currently used by installed voices, for the settings UI.
-  static Future<int> installedBytes() async {
+  /// Bytes currently used by installed voices, for a settings UI.
+  Future<int> installedBytes() async {
     final root = await _root();
     if (root == null) return 0;
     final d = Directory(root);

@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:echo_native/echo_native.dart';
+import 'package:echo_neural_tts/echo_neural_tts.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-import '../core/neural_voice.dart';
 import '../core/text_pipeline.dart';
 import '../core/voice_settings.dart';
-import 'neural_tts.dart';
+import '../core/voice_store.dart';
 
 enum PlayState { idle, playing, paused, noVoice }
 
@@ -29,6 +29,7 @@ class TtsController {
 
   final FlutterTts _tts = FlutterTts();
   final NeuralTts _neural = NeuralTts();
+  final NeuralVoiceStore _voices = createVoiceStore();
 
   /// True once a neural voice is selected *and* loaded. Falls back to false
   /// on any load failure so a broken model degrades to the system voice
@@ -110,13 +111,11 @@ class TtsController {
 
     // Neural first: if it loads, the system engine is not used at all.
     _useNeural = false;
-    if (settings.kind == VoiceKind.neural &&
-        settings.neuralModelId != null) {
-      final voice = kNeuralVoices
-          .where((v) => v.id == settings.neuralModelId)
-          .firstOrNull;
+    if (settings.kind == VoiceKind.neural) {
+      final voice = _voices.byId(settings.neuralModelId);
       if (voice != null) {
-        _useNeural = await _neural.load(voice);
+        final paths = await _voices.pathsFor(voice);
+        _useNeural = paths != null && await _neural.load(paths);
         // Our rate scale has 0.5 as normal; sherpa's has 1.0.
         _neuralSpeed = (settings.rate / 0.5).clamp(0.4, 2.0);
         // ignore: avoid_print
@@ -244,7 +243,9 @@ class TtsController {
         continue;
       }
 
-      final playing = _neural.play(current);
+      // EchoPlayback already holds audio focus for the whole session, so
+      // the engine must not take it per sentence as well.
+      final playing = _neural.play(current, manageAudioSession: false);
       // Generate the next one while this is audible.
       pending = _synthesizeAt(_index + 1);
       final completed = await playing;
