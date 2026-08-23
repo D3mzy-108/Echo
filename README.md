@@ -107,10 +107,17 @@ Outputs land in `build/app/outputs/flutter-apk/` (APKs) and
 `build/app/outputs/bundle/` (AAB). Install with
 `adb install -r build/app/outputs/flutter-apk/app-release.apk`.
 
-Roughly 150 MB as a fat APK across the three bundled ABIs (`arm64-v8a`,
-`armeabi-v7a`, `x86_64`), ~45 MB per ABI. Play splits the app bundle per ABI,
-so ~45 MB is what a user actually downloads — of which 25.3 MB is the neural
-runtime.
+Measured sizes, release, three bundled ABIs:
+
+| Artifact | Size |
+|---|---|
+| Fat APK (all ABIs) | 125.2 MB |
+| `arm64-v8a` | **46.9 MB** |
+| `armeabi-v7a` | 36.7 MB |
+| `x86_64` | 52.0 MB |
+
+Play splits the app bundle per ABI, so ~47 MB is what a real user downloads —
+of which 25.3 MB is the neural runtime.
 
 ### Why there are no flavours
 

@@ -50,35 +50,44 @@ existing `packages/echo_native` naming convention.
 Each milestone ends in a state that builds and runs. Detail for each lives in
 the correspondingly-named section below.
 
-| # | Milestone | Done when | Needs the owner |
+| # | Milestone | State | Outstanding |
 |---|---|---|---|
-| **M1** | Remove the flavour split | Echo builds and runs with no `--flavor`; a neural voice still downloads and speaks | device check |
-| **M2** | Package scaffold + Android native | Extraction and PCM playback run from the package's own plugin registration; Echo behaviourally unchanged | device check |
-| **M3** | Dart API + Echo migration | Store and engine live in the package, catalogue is app-supplied, `echo_native` slimmed; Echo fully migrated | device check |
-| **M4** | `example/` + tests + README | The example installs, speaks and removes a voice on Android; import-boundary test green | — |
-| **M5** | iOS | Swift extraction + `AVAudioPlayerNode` playback, exercised by the example on iOS | **Mac or CI — see below** |
-| **M6** | Release prep | `flutter analyze` clean and `flutter test` green in both projects; Echo release build installed and verified | device check |
+| **M1** | Remove the flavour split | Code done, verified on desktop | device check |
+| **M2** | Package scaffold + Android native | Code done, verified on desktop | device check |
+| **M3** | Dart API + Echo migration | Code done, verified on desktop | device check |
+| **M4** | `example/` + tests + README | Done | — |
+| **M5** | iOS | Written, **never compiled** | CI must run — see below |
+| **M6** | Release prep | Done | device check, Play listing text |
 
-M1 is behaviour-neutral and self-contained. M2 is the riskiest — native code
-fails at runtime on a device, not at compile time — which is why it comes
-before the Dart tidy-up rather than after.
+"Verified on desktop" means `flutter analyze` clean, tests green, and the APK
+builds and carries the right native libraries. It does not mean a voice has
+been heard. Everything marked *device check* needs a phone, which is the
+owner's step.
 
-### The M5 constraint
+### The M5 constraint, and what was done about it
 
 **iOS cannot be built on the development machine** (Windows; `flutter build ios`
-requires Xcode on macOS). The Swift can be written blind, but it would reach the
-package having never been compiled. Three ways forward, to be decided before M5
-starts — M1 to M4 are unaffected either way:
+requires Xcode on macOS). Option 1 below was taken: the code is written and CI
+exists to prove it, but the proof has not run.
 
-1. **CI on a macOS runner** (recommended). GitHub Actions provides one; a
-   workflow doing `flutter build ios --no-codesign` on `example/` catches
-   compile and link errors, and a simulator run exercises extraction and
-   playback for real. Turns "unverified" into "verified short of device audio".
-2. **Defer M5.** Ship v0.1 Android-only with the Dart API already free of
-   Android assumptions, so iOS lands later without a breaking change.
-3. **Write it blind.** Only sensible if a Mac is coming soon. Whatever ships
-   must then declare iOS support honestly — an unverified `ios:` entry in the
-   pubspec is worse than no entry.
+1. **CI on a macOS runner** — taken.
+   [`.github/workflows/echo_neural_tts.yml`](.github/workflows/echo_neural_tts.yml)
+   builds `example/` for iOS and runs an integration test on a simulator that
+   installs, extracts, loads, synthesises, plays and removes a real voice.
+   **This has never run.** Until it does, `ios/` is unproven and the README
+   says so.
+2. Defer iOS — not taken.
+3. Write it blind with no verification path — not taken.
+
+**Objective-C, not Swift.** Swift calling `libbz2` from inside a CocoaPod needs
+module-map plumbing that cannot be checked without compiling; Objective-C
+imports `<bzlib.h>` directly. With no compiler available, the language that
+fails in fewer unverifiable ways won. If CI goes green and a Swift rewrite is
+wanted later, it is contained.
+
+The likeliest first CI failure is `<bzlib.h>` not resolving in the iOS SDK. If
+that happens the fix is to vendor a bzip2 decoder rather than link the system
+one; everything else in `ios/` is Foundation and AVFoundation.
 
 ---
 
