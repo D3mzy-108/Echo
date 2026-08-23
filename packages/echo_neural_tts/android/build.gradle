@@ -30,7 +30,9 @@ android {
     }
 
     defaultConfig {
-        // TTS pause/resume and AudioTrack.Builder both want 26.
+        // 26 mirrors Echo, the only app that has run this. The technical
+        // floor is lower -- AudioTrack.Builder is 23, and no dependency asks
+        // for more than 21 -- so a consumer that needs 23 can likely drop it.
         minSdk = 26
     }
 

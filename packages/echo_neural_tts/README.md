@@ -38,6 +38,92 @@ That matters because the engine is expensive: **~25 MB of native library per
 ABI**, loaded eagerly by Android. Depending on `engine.dart` is what makes an
 app pay for it.
 
+## Install
+
+### 1. Depend on it
+
+Not published to pub.dev. Depend on it from git, pinned to a tag:
+
+```yaml
+dependencies:
+  echo_neural_tts:
+    git:
+      url: https://github.com/D3mzy-108/Echo.git
+      path: packages/echo_neural_tts
+      ref: echo_neural_tts-v0.1.0
+```
+
+Or by path, for a checkout sitting beside your app:
+
+```yaml
+dependencies:
+  echo_neural_tts:
+    path: ../Echo/packages/echo_neural_tts
+```
+
+Two things worth knowing about the git form. This package lives *inside* the
+Echo app repo, so pub clones that whole repo to get one directory — it works,
+but the package's versioning is tied to Echo's. And if the repo is private,
+pub needs credentials: use the `git@github.com:D3mzy-108/Echo.git` form with
+an SSH key already loaded, because pub cannot answer a password prompt.
+
+Pin `ref` to a tag, not a branch — and **not to `v0.1.0`**. That tag exists,
+but it is *Echo's*, cut long before this package did, so pinning to it
+resolves to a commit with no `packages/echo_neural_tts` in it at all. Because
+the package shares a repo with the app, its tags need their own prefix:
+`echo_neural_tts-v0.1.0`.
+
+No such tag exists yet. Until one is cut, `ref: extract-echo-neural-tts`
+points at the branch this was built on.
+
+### 2. Android
+
+Two edits in `android/app/build.gradle.kts`:
+
+```kotlin
+android {
+    // jni, pulled in transitively by path_provider, requires this.
+    ndkVersion = "28.2.13676358"
+
+    defaultConfig {
+        minSdk = 26
+    }
+}
+```
+
+`minSdk` 26 is what Echo ships and therefore all this has been run against.
+The technical floor is lower — `AudioTrack.Builder` is API 23 and no
+dependency asks for more than 21 — so if you need 23, lowering it in the
+package's own `android/build.gradle` will probably just work. It has not been
+tried.
+
+Nothing else. Specifically **no `MainActivity` edit**: the plugin registers
+its own channel and attaches to every Flutter engine in the process, including
+service-hosted ones. `INTERNET` merges in from the package's manifest.
+
+### 3. iOS
+
+Set the platform floor in `ios/Podfile`:
+
+```ruby
+platform :ios, '13.0'
+```
+
+Then `cd ios && pod install`. No `AppDelegate` edit. `libbz2` is linked by the
+podspec; nothing is vendored.
+
+**iOS has never been compiled — see [Status](#status) before relying on this.**
+
+### 4. Budget for the size
+
+Depending on this package adds **25.3 MB of native library per ABI**, loaded
+eagerly by Android whether or not the user ever enables a neural voice. Echo's
+release APK measures 46.9 MB for `arm64-v8a`, so the runtime is over half of
+it. If you need a build without that, see [Slim builds](#slim-builds).
+
+Voices themselves are a further ~64 MB download and ~78 MB on disk *each*, at
+runtime, into app-private storage.
+
 ## Use
 
 ```dart
@@ -136,13 +222,6 @@ half keeps working either way.
 Echo itself no longer does this — it ships one build with neural voices
 included — but the mechanism is recorded here because it was expensive to
 work out.
-
-## Requirements
-
-- Android `minSdk` 26 (`AudioTrack.Builder`) and NDK 28.2+ (`jni`, via
-  `path_provider`)
-- iOS 13+
-- `INTERNET` permission, which this package's manifest merges in
 
 ## Example
 

@@ -7,7 +7,7 @@ A downloadable neural voice store (catalogue, download, native tar.bz2
 extraction, verification) and a sherpa-onnx synthesis engine whose playback
 completes only once the audio has genuinely finished.
                        DESC
-  s.homepage         = 'https://github.com/demilade/echo_neural_tts'
+  s.homepage         = 'https://github.com/D3mzy-108/Echo'
   s.license          = { :type => 'Proprietary' }
   s.author           = { 'Demilade Ayinde' => 'demil.ayinde@gmail.com' }
   s.source           = { :path => '.' }
