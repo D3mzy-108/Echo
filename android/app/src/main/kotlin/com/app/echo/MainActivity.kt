@@ -8,13 +8,14 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // Registers the echo/install channel used to unpack downloaded voice
         // models. Without this the neural install fails at the extract step
-        // with MissingPluginException. NeuralInstaller has a real
-        // implementation in the hd flavour and a stub in standard, because
-        // commons-compress ships only with hd.
+        // with MissingPluginException.
+        //
+        // Temporary: this moves into the echo_neural_tts plugin's own
+        // registration in M2, at which point this override goes away.
         //
         // NOTE: `package_rename` regenerates this file as a bare
         // `class MainActivity : FlutterActivity()`. If the package is ever
-        // renamed again, this override has to be put back.
+        // renamed before M2 lands, this override has to be put back.
         NeuralInstaller.register(flutterEngine)
     }
 }

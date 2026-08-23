@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Downloading neural voice models (hd flavour). Without this the
+    <!-- Downloading neural voice models. Without this the
          release build fails the download while debug builds work, because
          Flutter's debug manifest adds INTERNET on its own. -->
     <uses-permission android:name="android.permission.INTERNET"/>

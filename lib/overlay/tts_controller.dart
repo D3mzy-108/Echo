@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:echo_native/echo_native.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-import '../core/build_flags.dart';
 import '../core/neural_voice.dart';
 import '../core/text_pipeline.dart';
 import '../core/voice_settings.dart';
@@ -111,8 +110,7 @@ class TtsController {
 
     // Neural first: if it loads, the system engine is not used at all.
     _useNeural = false;
-    if (kNeuralVoicesAvailable &&
-        settings.kind == VoiceKind.neural &&
+    if (settings.kind == VoiceKind.neural &&
         settings.neuralModelId != null) {
       final voice = kNeuralVoices
           .where((v) => v.id == settings.neuralModelId)

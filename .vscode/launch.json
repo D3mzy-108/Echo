@@ -2,26 +2,17 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Echo (standard)",
+      "name": "Echo",
       "request": "launch",
       "type": "dart",
-      "program": "lib/main.dart",
-      "args": ["--flavor", "standard"]
+      "program": "lib/main.dart"
     },
     {
-      "name": "Echo (standard, profile)",
+      "name": "Echo (profile)",
       "request": "launch",
       "type": "dart",
       "program": "lib/main.dart",
-      "flutterMode": "profile",
-      "args": ["--flavor", "standard"]
-    },
-    {
-      "name": "Echo HD (neural voices)",
-      "request": "launch",
-      "type": "dart",
-      "program": "lib/main.dart",
-      "args": ["--flavor", "hd", "--dart-define=ECHO_HD=true"]
+      "flutterMode": "profile"
     }
   ]
 }

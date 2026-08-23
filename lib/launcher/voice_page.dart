@@ -2,7 +2,6 @@ import 'package:echo_native/echo_native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-import '../core/build_flags.dart';
 import '../core/neural_voice.dart';
 import '../core/voice_settings.dart';
 import '../overlay/neural_tts.dart';
@@ -61,10 +60,8 @@ class _VoicePageState extends State<VoicePage> {
       grouped.putIfAbsent(v.locale.replaceAll('_', '-'), () => []).add(v);
     }
     final installed = <String>{};
-    if (kNeuralVoicesAvailable) {
-      for (final v in kNeuralVoices) {
-        if (await NeuralVoiceStore.isInstalled(v)) installed.add(v.id);
-      }
+    for (final v in kNeuralVoices) {
+      if (await NeuralVoiceStore.isInstalled(v)) installed.add(v.id);
     }
     if (!mounted) return;
     setState(() {
@@ -342,17 +339,6 @@ class _VoicePageState extends State<VoicePage> {
   }
 
   List<Widget> _neuralSection() {
-    if (!kNeuralVoicesAvailable) {
-      return const [
-        _Hint(
-          text: 'This build of Echo does not include the natural voices. '
-              'They need a separate download of the app (Echo HD) because '
-              'the speech engine adds about 25 MB to the install.',
-          actionLabel: '',
-          onAction: _noop,
-        ),
-      ];
-    }
     return [
       const _NeuralCaveat(),
       if (_installError != null) ...[
@@ -598,7 +584,6 @@ class _EmptyVoices extends StatelessWidget {
   }
 }
 
-void _noop() {}
 
 class _Hint extends StatelessWidget {
   const _Hint({

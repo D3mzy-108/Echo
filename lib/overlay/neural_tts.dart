@@ -3,14 +3,9 @@ import 'dart:typed_data';
 import 'package:echo_native/echo_native.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
-import '../core/build_flags.dart';
 import '../core/neural_voice.dart';
 
 /// On-device neural speech via sherpa-onnx.
-///
-/// Only ever reachable when [kNeuralVoicesAvailable] — the standard flavour
-/// ships without the native libraries, and touching them there would abort
-/// the process on load.
 ///
 /// Synthesis and playback are deliberately separate calls: [synthesize] is a
 /// blocking FFI call, while [play] returns a future that completes when the
@@ -29,7 +24,6 @@ class NeuralTts {
   /// happens when the selected voice actually changes, since constructing
   /// the model takes a moment.
   Future<bool> load(NeuralVoice voice) async {
-    if (!kNeuralVoicesAvailable) return false;
     if (_loadedVoiceId == voice.id && _tts != null) return true;
 
     final paths = await NeuralVoiceStore.pathsFor(voice);

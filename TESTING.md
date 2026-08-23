@@ -59,18 +59,18 @@ both are tester-facing.
 
 ## B3. Voices
 
-Device voices (both flavours):
+Device voices:
 
 - [ ] Voice page lists your phone's voices grouped by locale. Preview each
       and pick the best — the default Android picks is often not it.
 - [ ] Try the voices badged **"needs internet"**: those are Google's neural
       network voices, free and much more natural than the local ones. If
-      one of these is good enough, the HD build may be unnecessary.
+      one of these is good enough, a neural download may be unnecessary.
 - [ ] Selection survives an app restart, and the overlay actually uses it
       (`adb logcat | grep "ECHO voice="` prints the chosen voice).
 - [ ] Speed slider changes playback rate.
 
-Neural voices (**HD build only** — `--flavor hd --dart-define=ECHO_HD=true`):
+Neural voices:
 
 - [ ] Tap a voice → ~64MB download with a live progress bar → "Unpacking"
       → becomes selected and previews automatically.

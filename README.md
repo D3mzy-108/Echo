@@ -69,24 +69,17 @@ storeFile=echo-release.jks
 
 ## Run (development)
 
-**A flavour is required.** This project defines `standard` and `hd`, so a
-bare `flutter run` (or the IDE's plain run button) fails with:
-
-> Gradle build failed to produce an .apk file.
-
-That message is misleading — the build succeeded. Without `--flavor`,
-Gradle runs the aggregate `assembleDebug`, which builds *both* flavours
-into `apk/standard/debug/` and `apk/hd/debug/`, and Flutter then looks for
-an unflavoured `app-debug.apk` that a flavoured project never produces.
-
 ```sh
-flutter run --flavor standard
-flutter run --flavor hd --dart-define=ECHO_HD=true   # neural voices
+flutter run
 ```
 
-VS Code users can just pick a configuration from the run dropdown —
-[.vscode/launch.json](.vscode/launch.json) defines both with the flags
-already set.
+No `--flavor` and no `--dart-define`. Earlier versions of this project
+defined `standard` and `hd` flavours, which made a bare `flutter run` fail
+with a misleading *"Gradle build failed to produce an .apk file"*. That is
+gone — see [Why there are no flavours](#why-there-are-no-flavours).
+
+VS Code users can pick a configuration from the run dropdown; see
+[.vscode/launch.json](.vscode/launch.json).
 
 Then in the app: grant the overlay permission → **Start Echo** → copy some
 text (the launcher has a *Copy sample text* dev button) → tap the bubble.
@@ -100,47 +93,53 @@ adb shell pm grant com.app.echo android.permission.POST_NOTIFICATIONS
 
 ## Build
 
-There are two flavours. **`standard`** is the one to ship; **`hd`** adds
-on-device neural voices at a large size cost (see below).
+One build. Neural voices are always included.
 
 ```sh
-# Standard — what testers get. ~48 MB fat, ~19 MB per-ABI.
-flutter build apk --release --flavor standard
-flutter build apk --release --flavor standard --split-per-abi
+flutter build apk --release
+flutter build apk --release --split-per-abi
 
-# HD — adds on-device neural TTS. ~150 MB fat, ~45 MB per-ABI.
-flutter build apk --release --flavor hd --dart-define=ECHO_HD=true
-
-# App bundle — only needed for Play Store uploads
-flutter build appbundle --release --flavor standard
+# App bundle — what goes to Play
+flutter build appbundle --release
 ```
 
 Outputs land in `build/app/outputs/flutter-apk/` (APKs) and
 `build/app/outputs/bundle/` (AAB). Install with
-`adb install -r build/app/outputs/flutter-apk/app-standard-release.apk`.
+`adb install -r build/app/outputs/flutter-apk/app-release.apk`.
 
-### Why two flavours
+Roughly 150 MB as a fat APK across the three bundled ABIs (`arm64-v8a`,
+`armeabi-v7a`, `x86_64`), ~45 MB per ABI. Play splits the app bundle per ABI,
+so ~45 MB is what a user actually downloads — of which 25.3 MB is the neural
+runtime.
 
-The neural TTS runtime is 25.3 MB of native library per ABI — 20.7 MB of
-ONNX Runtime plus 4.6 MB of sherpa-onnx — and Android loads native
-libraries eagerly, so it cannot be made conditional at runtime. Bundling it
-for everyone would more than double the download for testers who never
-enable a neural voice, which matters on metered mobile data.
+### Why there are no flavours
 
-So `standard` strips those libraries at packaging time (see the
-`androidComponents` block in [android/app/build.gradle.kts](android/app/build.gradle.kts))
-and the Dart side is fenced off behind
-[`kNeuralVoicesAvailable`](lib/core/build_flags.dart), a `bool.fromEnvironment`
-const that folds the neural code paths out of the standard build entirely.
-**Nothing may call into `sherpa_onnx` unless that flag is true** — the
-library is not in the APK and the process would crash on load.
+There used to be two. `standard` stripped the neural runtime and `hd` included
+it, because that runtime is 25.3 MB of native library per ABI — 20.7 MB of ONNX
+Runtime plus 4.6 MB of sherpa-onnx — and Android loads native libraries eagerly,
+so it cannot be made conditional at runtime.
 
-Verified sizes (fat APK, all four ABIs):
+The split existed to spare the download for people who never enable a neural
+voice. It was dropped once **HD became the only build shipped to Play**: neural
+voices are the point of the app, and keeping a second flavour nobody received
+cost two Kotlin source sets, a `bool.fromEnvironment` fence in five places, a
+`jniLibs` exclusion block, and a `--flavor` argument on every run.
 
-| Flavour | Size | arm64 native libs |
-|---|---|---|
-| `standard` | 48.6 MB | `libapp.so`, `libflutter.so` only |
-| `hd` | 150.6 MB | the above plus `libonnxruntime.so` (20.7 MB), `libsherpa-onnx-*.so` (4.6 MB) |
+If a slim build is ever wanted again, the mechanism was an exclusion on the
+packaging step:
+
+```kotlin
+androidComponents {
+    onVariants(selector().withFlavor("tier" to "standard")) { variant ->
+        variant.packaging.jniLibs.excludes.add("**/libonnxruntime.so")
+        variant.packaging.jniLibs.excludes.add("**/libsherpa-onnx-c-api.so")
+        variant.packaging.jniLibs.excludes.add("**/libsherpa-onnx-cxx-api.so")
+    }
+}
+```
+
+— plus a runtime guard, because nothing may call into `sherpa_onnx` when those
+libraries are absent.
 
 ### Build settings that look odd on purpose
 
