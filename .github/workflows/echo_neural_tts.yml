@@ -1,0 +1,92 @@
+name: echo_neural_tts
+
+# The iOS half of this package is written on a Windows machine, where it
+# cannot be compiled. This workflow is the only thing that verifies it — until
+# it runs green, treat ios/ as unproven.
+
+on:
+  push:
+    paths:
+      - 'packages/echo_neural_tts/**'
+      - '.github/workflows/echo_neural_tts.yml'
+  pull_request:
+    paths:
+      - 'packages/echo_neural_tts/**'
+      - '.github/workflows/echo_neural_tts.yml'
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: packages/echo_neural_tts
+
+jobs:
+  dart:
+    name: analyze + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: analyze example
+        working-directory: packages/echo_neural_tts/example
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+  ios:
+    name: iOS build + simulator smoke test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      # Compiles ENTArchive.m, ENTPcmPlayer.m and the plugin, and proves
+      # libbz2 links and <bzlib.h> resolves in the iOS SDK.
+      - name: Build example for iOS
+        working-directory: packages/echo_neural_tts/example
+        run: |
+          flutter pub get
+          flutter build ios --no-codesign --debug
+
+      # Pick whatever iPhone this runner image actually has rather than
+      # guessing a model name that gets retired every few months.
+      - name: Boot a simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available --json \
+            | python3 -c "import json,sys; ds=json.load(sys.stdin)['devices']; print(next(d['udid'] for v in ds.values() for d in v if 'iPhone' in d['name']))")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+      # Exercises the real code paths: catalogue, download, bzip2 + tar
+      # extraction, the three-file verification, sherpa load, synthesis and
+      # playback through AVAudioPlayerNode.
+      - name: Integration test on simulator
+        working-directory: packages/echo_neural_tts/example
+        run: flutter test integration_test -d "${{ steps.sim.outputs.udid }}"
+
+  android:
+    name: Android build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build example APK
+        working-directory: packages/echo_neural_tts/example
+        run: |
+          flutter pub get
+          flutter build apk --debug

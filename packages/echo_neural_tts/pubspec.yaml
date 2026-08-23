@@ -27,3 +27,5 @@ flutter:
       android:
         package: com.demilade.echo_neural_tts
         pluginClass: EchoNeuralTtsPlugin
+      ios:
+        pluginClass: EchoNeuralTtsPlugin
